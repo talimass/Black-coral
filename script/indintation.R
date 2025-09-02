@@ -52,6 +52,13 @@ p2 <- ggplot(dat, aes(x = Location, y = Hardness, fill = Location)) +
     x = NULL,   # remove axis title
     y = "Hardness HV 0.1"
   ) +
+  scale_fill_manual(
+    values = c(
+      "top"    = "#1f77b4",  # blue
+      "middle" = "#ff7f0e",  # orange
+      "spin"   = "#2ca02c"   # green
+    )
+  ) +
   theme_classic(base_size = 12) +
   theme(
     strip.background = element_blank(),    
@@ -60,6 +67,7 @@ p2 <- ggplot(dat, aes(x = Location, y = Hardness, fill = Location)) +
     axis.text.x      = element_blank(),                # remove location labels
     axis.ticks.x     = element_blank()                 # remove ticks as well
   )
+
 
 print(p2)
 
