@@ -13,7 +13,8 @@ dat <- read_csv("/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-
     Coral = as.factor(Coral),
     Location = as.factor(Location)
   ) %>%
-  filter(!is.na(Hardness))   # remove NA values
+  filter(!is.na(Hardness), !is.na(Location))   # remove NA values
+
 
 # ---- Choose your output folder ----
 out_dir <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/output"
@@ -31,9 +32,11 @@ p1 <- ggplot(dat, aes(x = Coral, y = Hardness, fill = Coral)) +
   ) +
   theme_classic(base_size = 12) +
   theme(
-    legend.position = "none", 
-    axis.text.x = element_text(face = "italic")   # italic coral names
+    legend.position = "none",
+    axis.text.x = element_text(face = "italic", size = 14),  # change 14 to preferred size
+    axis.text.y = element_text(size = 14)
   )
+
 # 👉 View in R
 print(p1)
 
@@ -61,12 +64,14 @@ p2 <- ggplot(dat, aes(x = Location, y = Hardness, fill = Location)) +
   ) +
   theme_classic(base_size = 12) +
   theme(
-    strip.background = element_blank(),    
-    strip.placement  = "outside",          
-    strip.text       = element_text(face = "italic"),  # italic coral names
-    axis.text.x      = element_blank(),                # remove location labels
-    axis.ticks.x     = element_blank()                 # remove ticks as well
+    strip.background = element_blank(),
+    strip.placement  = "outside",
+    strip.text       = element_text(face = "italic", size = 14),  # larger facet labels
+    axis.text.y      = element_text(size = 14),                   # larger y-axis text
+    axis.text.x      = element_blank(),
+    axis.ticks.x     = element_blank()
   )
+
 
 
 print(p2)
