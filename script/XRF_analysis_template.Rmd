@@ -1,0 +1,440 @@
+---
+title: "XRF Elemental Analysis"
+author: "Tali Mass Lab"
+date: "`10 July 2026`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    theme: readable
+  word_document:
+    toc: true
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(viridis)
+library(pheatmap)
+library(factoextra)
+library(tidyr)
+
+
+# -----------------------------
+# User settings
+# -----------------------------
+input_file <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/data/XRF_Elemental quantification_50kv.csv"
+output_dir <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/output"
+
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+```
+
+# Overview
+
+This report summarizes XRF elemental quantification data. The analysis includes summary tables, quality-control plots, normalized wt.% visualizations, heatmaps, PCA, and hierarchical clustering. The code is written to support one or more species.
+
+# Read the data
+
+```{r}
+
+xrf <- read.csv(input_file, check.names = FALSE)
+
+colnames(xrf) <- c(
+  "Species", "Sample", "Element", "AN", "Series",
+  "Net", "WtPercent", "NormWtPercent",
+  "NormAtPercent", "Error"
+)
+
+xrf$NormWtPercent <- as.numeric(xrf$NormWtPercent)
+xrf$Sample <- factor(xrf$Sample)
+
+
+
+xrf$Element <- factor(
+  xrf$Element,
+  levels = xrf %>%
+    arrange(AN) %>%
+    distinct(Element) %>%
+    pull(Element)
+)
+```
+
+
+# Data preview
+
+```{r data-preview}
+head(xrf)
+```
+
+# Calculate summary statistics
+
+```{r summarize}
+xrf_summary <- xrf %>%
+  group_by(Species, Element) %>%
+  summarise(
+    Mean = mean(NormWtPercent, na.rm = TRUE),
+    SD = sd(NormWtPercent, na.rm = TRUE),
+    N = n(),
+    SE = SD / sqrt(N),
+    .groups = "drop"
+  )
+
+xrf_summary
+```
+
+# Average elemental composition
+
+```{r fig.width=12, fig.height=7}
+
+p_bar <- ggplot(xrf_summary,
+                aes(x = Element,
+                    y = Mean,
+                    fill = Species)) +
+  geom_col(color = "black", width = 0.75) +
+  geom_errorbar(aes(ymin = Mean - SE,
+                    ymax = Mean + SE),
+                width = 0.25) +
+  facet_wrap(~ Species) +
+  theme_classic(base_size = 14) +
+  labs(x = "Element",
+       y = "Mean normalized wt. (%)",
+       fill = "Species") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+p_bar
+```
+
+# Save the figure
+
+```{r}
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "XRF_mean_norm_wt_percent_barplot.pdf"
+  ),
+  plot = p_bar,
+  width = 12,
+  height = 7
+)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "XRF_mean_norm_wt_percent_barplot.png"
+  ),
+  plot = p_bar,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+```
+
+# Heatmap
+
+```{r heatmap, fig.width=10, fig.height=7}
+p_heatmap <- ggplot(xrf,
+                    aes(x = Sample,
+                        y = Element,
+                        fill = NormWtPercent)) +
+  geom_tile(color = "white") +
+  facet_wrap(~ Species) +
+  scale_fill_viridis_c(name = "Norm.\nwt.%") +
+  theme_classic(base_size = 14) +
+  labs(x = "Sample",
+       y = "Element") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+p_heatmap
+
+```
+
+# Save heatmap
+
+```{r save-heatmap}
+ggsave(file.path(output_dir, "XRF_norm_wt_percent_heatmap.pdf"),
+       plot = p_heatmap, width = 10, height = 7)
+
+ggsave(file.path(output_dir, "XRF_norm_wt_percent_heatmap.png"),
+       plot = p_heatmap, width = 10, height = 7, dpi = 300)
+```
+
+# PCA
+
+```{r pca-preparation}
+
+ xrf_pca <- xrf %>%
+  select(Species, Sample, Element, NormWtPercent) %>%
+  pivot_wider(
+    names_from = Element,
+    values_from = NormWtPercent
+  )
+
+head(xrf_pca)
+
+  
+```
+
+#run PCA
+
+```{r run-pca}
+
+# Metadata
+metadata <- xrf_pca %>%
+  select(Species, Sample)
+
+# Keep only elements detected in at least half of the samples
+pca_matrix <- pca_matrix[, colSums(pca_matrix > 0) >= nrow(pca_matrix)/2]
+
+# Remove zero-variance columns
+pca_matrix <- pca_matrix[, apply(pca_matrix, 2, var) > 0]
+
+pca <- prcomp(
+  pca_matrix,
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(pca)
+
+```
+
+#PCA plot
+```{r pca-plot, fig.width=7, fig.height=6}
+
+scores <- as.data.frame(pca$x)
+
+scores$Species <- metadata$Species
+scores$Sample <- metadata$Sample
+
+p_pca <-
+ggplot(scores,
+       aes(PC1,
+           PC2,
+           color = Species)) +
+
+  stat_ellipse(level = 0.95) +
+
+  geom_point(aes(shape = Sample),
+             size = 4) +
+
+  theme_classic(base_size = 15) +
+
+  labs(
+    title = "Principal Component Analysis",
+    x = paste0(
+      "PC1 (",
+      round(summary(pca)$importance[2,1]*100,1),
+      "%)"
+    ),
+    y = paste0(
+      "PC2 (",
+      round(summary(pca)$importance[2,2]*100,1),
+      "%)"
+    )
+  )
+
+p_pca
+
+```
+
+#save
+```{r}
+ggsave(
+  file.path(output_dir,
+            "XRF_PCA.pdf"),
+  p_pca,
+  width = 7,
+  height = 6
+)
+
+ggsave(
+  file.path(output_dir,
+            "XRF_PCA.png"),
+  p_pca,
+  width = 7,
+  height = 6,
+  dpi = 300
+)
+```
+
+# Multivariate analysis
+```{r multivariate-preparation, message=FALSE, warning=FALSE}
+
+# Create wide matrix: rows = samples, columns = elements
+xrf_wide <- xrf %>%
+  select(Species, Sample, Element, NormWtPercent) %>%
+  pivot_wider(
+    names_from = Element,
+    values_from = NormWtPercent,
+    values_fill = 0
+  )
+
+# Metadata
+metadata <- xrf_wide %>%
+  select(Species, Sample)
+
+# Element matrix
+element_matrix <- xrf_wide %>%
+  select(-Species, -Sample)
+
+# Remove elements with zero variance
+element_matrix <- element_matrix[, apply(element_matrix, 2, var) > 0]
+
+# Check matrix
+head(element_matrix)
+
+```
+
+#Permanova
+```{r permanova, message=FALSE, warning=FALSE}
+
+# Install once if needed:
+# install.packages("vegan")
+
+library(vegan)
+
+# Bray-Curtis distance
+xrf_dist <- vegdist(element_matrix, method = "bray")
+
+# PERMANOVA testing effect of Species
+permanova_result <- adonis2(
+  xrf_dist ~ Species,
+  data = metadata,
+  permutations = 999
+)
+
+permanova_result
+
+```
+
+# Hierarchical clustering heatmap
+
+```{r hierarchical-clustering, fig.width=8, fig.height=6}
+
+# Euclidean distance on scaled data
+scaled_matrix <- scale(element_matrix)
+
+sample_dist <- dist(scaled_matrix, method = "euclidean")
+
+sample_clust <- hclust(sample_dist, method = "ward.D2")
+
+plot(
+  sample_clust,
+  labels = paste(metadata$Species, metadata$Sample, sep = "_"),
+  main = "Hierarchical clustering of XRF samples",
+  xlab = "",
+  sub = ""
+)
+```
+
+#Save hierarchical clustering
+```{r}
+{r save-hierarchical-clustering}
+
+pdf(file.path(output_dir, "XRF_hierarchical_clustering.pdf"),
+    width = 8,
+    height = 6)
+
+plot(
+  sample_clust,
+  labels = paste(metadata$Species, metadata$Sample, sep = "_"),
+  main = "Hierarchical clustering of XRF samples",
+  xlab = "",
+  sub = ""
+)
+
+dev.off()
+
+png(file.path(output_dir, "XRF_hierarchical_clustering.png"),
+    width = 8,
+    height = 6,
+    units = "in",
+    res = 300)
+
+plot(
+  sample_clust,
+  labels = paste(metadata$Species, metadata$Sample, sep = "_"),
+  main = "Hierarchical clustering of XRF samples",
+  xlab = "",
+  sub = ""
+)
+
+dev.off()
+```
+
+# Heatmap with clustering
+
+```{r clustered-heatmap, fig.width=10, fig.height=8, message=FALSE, warning=FALSE}
+
+# Install once if needed:
+# install.packages("pheatmap")
+
+library(pheatmap)
+
+# Prepare row names
+heatmap_matrix <- as.matrix(element_matrix)
+
+rownames(heatmap_matrix) <- paste(metadata$Species, metadata$Sample, sep = "_")
+
+# Scale elements for visualization
+heatmap_matrix_scaled <- scale(heatmap_matrix)
+
+# Annotation for species
+annotation_row <- data.frame(
+  Species = metadata$Species
+)
+
+rownames(annotation_row) <- rownames(heatmap_matrix_scaled)
+
+# Clustered heatmap
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "Clustered heatmap of XRF elemental composition"
+)
+
+```
+
+# Save clustered heatmap
+
+```{r save-clustered-heatmap, message=FALSE, warning=FALSE}
+
+pdf(file.path(output_dir, "XRF_clustered_heatmap.pdf"),
+    width = 10,
+    height = 8)
+
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "Clustered heatmap of XRF elemental composition"
+)
+
+dev.off()
+
+png(file.path(output_dir, "XRF_clustered_heatmap.png"),
+    width = 10,
+    height = 8,
+    units = "in",
+    res = 300)
+
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "Clustered heatmap of XRF elemental composition"
+)
+
+dev.off()
+
+```
