@@ -16,7 +16,9 @@ output:
 library(tidyverse)
 library(viridis)
 library(pheatmap)
-library(factoextra)
+install.packages("ggrepel", type = "binary")
+library(ggrepel)
+#library(factoextra)
 library(tidyr)
 
 
@@ -92,18 +94,26 @@ p_bar <- ggplot(xrf_summary,
                 aes(x = Element,
                     y = Mean,
                     fill = Species)) +
-  geom_col(color = "black", width = 0.75) +
+
+  geom_col(position = position_dodge(width = 0.8),
+           color = "black",
+           width = 0.7) +
+
   geom_errorbar(aes(ymin = Mean - SE,
                     ymax = Mean + SE),
+                position = position_dodge(width = 0.8),
                 width = 0.25) +
-  facet_wrap(~ Species) +
+
   theme_classic(base_size = 14) +
+
   labs(x = "Element",
        y = "Mean normalized wt. (%)",
        fill = "Species") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-p_bar
+  theme(axis.text.x = element_text(angle = 45,
+                                   hjust = 1))
+
+print(p_bar)
 ```
 
 # Save the figure
