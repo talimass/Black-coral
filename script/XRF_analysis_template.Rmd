@@ -16,8 +16,6 @@ output:
 library(tidyverse)
 library(viridis)
 library(pheatmap)
-install.packages("ggrepel", type = "binary")
-library(ggrepel)
 #library(factoextra)
 library(tidyr)
 
@@ -25,7 +23,7 @@ library(tidyr)
 # -----------------------------
 # User settings
 # -----------------------------
-input_file <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/data/XRF_Elemental quantification_50kv.csv"
+input_file <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/data/XRF_Elemental quantification_150um_50kv.csv"
 output_dir <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/output"
 
 if (!dir.exists(output_dir)) {
@@ -195,12 +193,20 @@ head(xrf_pca)
 metadata <- xrf_pca %>%
   select(Species, Sample)
 
+# Create PCA matrix: only element columns
+pca_matrix <- xrf_pca %>%
+  select(-Species, -Sample)
+
+# Replace missing values with 0
+pca_matrix[is.na(pca_matrix)] <- 0
+
 # Keep only elements detected in at least half of the samples
-pca_matrix <- pca_matrix[, colSums(pca_matrix > 0) >= nrow(pca_matrix)/2]
+pca_matrix <- pca_matrix[, colSums(pca_matrix > 0) >= nrow(pca_matrix) / 2]
 
 # Remove zero-variance columns
 pca_matrix <- pca_matrix[, apply(pca_matrix, 2, var) > 0]
 
+# Run PCA
 pca <- prcomp(
   pca_matrix,
   center = TRUE,
@@ -304,6 +310,7 @@ head(element_matrix)
 # Install once if needed:
 # install.packages("vegan")
 
+
 library(vegan)
 
 # Bray-Curtis distance
@@ -318,6 +325,175 @@ permanova_result <- adonis2(
 
 permanova_result
 
+# Save PERMANOVA table as CSV
+write.csv(
+  as.data.frame(permanova_result),
+  file = file.path(output_dir, "PERMANOVA_results.csv"),
+  row.names = TRUE
+)
+
+```
+```{r}
+# Test homogeneity of multivariate dispersion
+dispersion <- betadisper(xrf_dist, metadata$Species)
+
+anova(dispersion)
+
+permutest(dispersion)
+```
+# Welch t-test for each element
+```{r}
+library(dplyr)
+library(broom)
+
+# Get all unique elements
+elements <- unique(xrf$Element)
+
+# Empty dataframe for results
+element_stats <- data.frame()
+
+# Loop through elements
+for (e in elements) {
+
+  tmp <- subset(xrf, Element == e)
+
+  # Only test if there are exactly two species
+  if (length(unique(tmp$Species)) == 2) {
+
+    test <- t.test(
+      NormWtPercent ~ Species,
+      data = tmp
+    )
+
+    res <- tidy(test)
+
+    res$Element <- e
+
+    element_stats <- rbind(element_stats, res)
+  }
+}
+
+# Adjust p-values
+element_stats$p.adjusted <- p.adjust(
+  element_stats$p.value,
+  method = "BH"
+)
+
+# Significance labels
+element_stats$significance <- cut(
+  element_stats$p.value,
+  breaks = c(-Inf, 0.001, 0.01, 0.05, Inf),
+  labels = c("***", "**", "*", "")
+)
+
+# View results
+element_stats
+
+
+```
+#Save statistical results
+
+```{r}
+
+write.csv(
+  element_stats,
+  file = file.path(output_dir, "Element_wise_Welch_t_test_results.csv"),
+  row.names = FALSE
+)
+```
+
+#plot with stat
+
+```{r}
+# -----------------------------
+# Significance label positions
+# -----------------------------
+
+sig_labels <- xrf_summary %>%
+  group_by(Element) %>%
+  summarise(
+    y_position = max(Mean + SE, na.rm = TRUE) * 1.15,
+    .groups = "drop"
+  ) %>%
+  left_join(
+    element_stats %>%
+      select(Element, p.value, p.adjusted, significance),
+    by = "Element"
+  ) %>%
+  filter(!is.na(significance), significance != "")
+# -----------------------------
+# Bar plot with significance
+# -----------------------------
+
+p_bar <- ggplot(
+  xrf_summary,
+  aes(
+    x = Element,
+    y = Mean,
+    fill = Species
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    color = "black",
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = Mean - SE,
+      ymax = Mean + SE
+    ),
+    position = position_dodge(width = 0.8),
+    width = 0.25
+  ) +
+  geom_text(
+    data = sig_labels,
+    aes(
+      x = Element,
+      y = y_position,
+      label = significance
+    ),
+    inherit.aes = FALSE,
+    size = 6
+  ) +
+  theme_classic(base_size = 14) +
+  labs(
+    x = "Element",
+    y = "Mean normalized wt. (%)",
+    fill = "Species"
+  ) +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+
+print(p_bar)
+
+
+```
+
+element_stats %>%
+  select(Element, p.value, p.adjusted, significance)
+
+#Save plot
+```{r}
+
+ggsave(
+  file.path(output_dir, "XRF_mean_norm_wt_percent_barplot_significance.pdf"),
+  plot = p_bar,
+  width = 12,
+  height = 7
+)
+
+ggsave(
+  file.path(output_dir, "XRF_mean_norm_wt_percent_barplot_significance.png"),
+  plot = p_bar,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
 ```
 
 # Hierarchical clustering heatmap
@@ -341,8 +517,7 @@ plot(
 ```
 
 #Save hierarchical clustering
-```{r}
-{r save-hierarchical-clustering}
+```{r save-hierarchical-clustering}
 
 pdf(file.path(output_dir, "XRF_hierarchical_clustering.pdf"),
     width = 8,

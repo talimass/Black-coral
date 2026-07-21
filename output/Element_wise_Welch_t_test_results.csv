@@ -1,0 +1,3 @@
+"estimate","estimate1","estimate2","statistic","p.value","parameter","conf.low","conf.high","method","alternative","Element","p.adjusted","significance"
+0.2563389085,1.8963389085,1.64,0.915715523641911,0.395825757857273,5.87857156756394,-0.432076618399096,0.944754435399097,"Welch Two Sample t-test","two.sided","Magnesium",0.66482433864352,""
+-1.28369053325,6.69130946675,7.975,-0.455488058304605,0.66482433864352,5.98169411966021,-8.18487956715253,5.61749850065253,"Welch Two Sample t-test","two.sided","Chlorine",0.66482433864352,""
