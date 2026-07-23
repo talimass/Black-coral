@@ -342,52 +342,85 @@ anova(dispersion)
 permutest(dispersion)
 ```
 # Welch t-test for each element
+
+
+
+
 ```{r}
 library(dplyr)
 library(broom)
+library(ggplot2)
 
-# Get all unique elements
-elements <- unique(xrf$Element)
 
-# Empty dataframe for results
-element_stats <- data.frame()
+# Elements selected for planned comparisons
+planned_elements <- c(
+  "Calcium",
+  "Silicon",
+  "Chlorine",
+  "Bromine",
+  "Iodine"
+)
 
-# Loop through elements
-for (e in elements) {
+# Keep only elements present in the dataset
+planned_elements_present <- intersect(
+  planned_elements,
+  unique(xrf$Element)
+)
 
-  tmp <- subset(xrf, Element == e)
+planned_elements_present
 
-  # Only test if there are exactly two species
-  if (length(unique(tmp$Species)) == 2) {
+planned_stats <- data.frame()
+
+for (e in planned_elements_present) {
+
+  tmp <- xrf %>%
+    filter(
+      Element == e,
+      !is.na(NormWtPercent),
+      !is.na(Species)
+    )
+
+  if (n_distinct(tmp$Species) == 2) {
 
     test <- t.test(
       NormWtPercent ~ Species,
-      data = tmp
+      data = tmp,
+      var.equal = FALSE
     )
 
     res <- tidy(test)
-
     res$Element <- e
 
-    element_stats <- rbind(element_stats, res)
+    planned_stats <- bind_rows(
+      planned_stats,
+      res
+    )
   }
 }
 
-# Adjust p-values
-element_stats$p.adjusted <- p.adjust(
-  element_stats$p.value,
-  method = "BH"
-)
+planned_stats <- planned_stats %>%
+  mutate(
+    significance = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*",
+      TRUE            ~ "ns"
+    )
+  ) %>%
+  arrange(p.value)
 
-# Significance labels
-element_stats$significance <- cut(
-  element_stats$p.value,
-  breaks = c(-Inf, 0.001, 0.01, 0.05, Inf),
-  labels = c("***", "**", "*", "")
-)
-
-# View results
-element_stats
+planned_stats %>%
+  select(
+    Element,
+    estimate1,
+    estimate2,
+    statistic,
+    parameter,
+    p.value,
+    conf.low,
+    conf.high,
+    significance
+  )
 
 
 ```
@@ -396,8 +429,8 @@ element_stats
 ```{r}
 
 write.csv(
-  element_stats,
-  file = file.path(output_dir, "Element_wise_Welch_t_test_results.csv"),
+  planned_stats,
+  "Planned_element_Welch_t_tests.csv",
   row.names = FALSE
 )
 ```
@@ -405,63 +438,108 @@ write.csv(
 #plot with stat
 
 ```{r}
-# -----------------------------
-# Significance label positions
-# -----------------------------
+library(dplyr)
 
-sig_labels <- xrf_summary %>%
+summary_stats <- xrf %>%
+  group_by(Element, Species) %>%
+  summarise(
+    mean = mean(NormWtPercent, na.rm = TRUE),
+    sd   = sd(NormWtPercent, na.rm = TRUE),
+    n    = n(),
+    se   = sd / sqrt(n),
+    .groups = "drop"
+  )
+
+summary_stats
+```
+
+
+```{r}
+annotation_positions <- summary_stats %>%
   group_by(Element) %>%
   summarise(
-    y_position = max(Mean + SE, na.rm = TRUE) * 1.15,
+    y_position = max(mean + se, na.rm = TRUE) * 1.15,
     .groups = "drop"
+  )
+
+planned_annotations <- planned_stats %>%
+  filter(significance != "ns") %>%
+  select(
+    Element,
+    p.value,
+    significance
   ) %>%
   left_join(
-    element_stats %>%
-      select(Element, p.value, p.adjusted, significance),
+    annotation_positions,
     by = "Element"
-  ) %>%
-  filter(!is.na(significance), significance != "")
-# -----------------------------
-# Bar plot with significance
-# -----------------------------
+  )
+
+element_order <- c(
+  "Oxygen",
+  "Magnesium",
+  "Silicon",
+  "Phosphorus",
+  "Sulfur",
+  "Chlorine",
+  "Calcium",
+  "Bromine",
+  "Strontium",
+  "Iodine"
+)
+
+summary_stats <- summary_stats %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
+
+planned_annotations <- planned_annotations %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
 
 p_bar <- ggplot(
-  xrf_summary,
+  summary_stats,
   aes(
     x = Element,
-    y = Mean,
+    y = mean,
     fill = Species
   )
 ) +
   geom_col(
     position = position_dodge(width = 0.8),
-    color = "black",
-    width = 0.7
+    width = 0.7,
+    colour = "black"
   ) +
   geom_errorbar(
     aes(
-      ymin = Mean - SE,
-      ymax = Mean + SE
+      ymin = mean - se,
+      ymax = mean + se
     ),
     position = position_dodge(width = 0.8),
-    width = 0.25
+    width = 0.18
   ) +
   geom_text(
-    data = sig_labels,
+    data = planned_annotations,
     aes(
       x = Element,
       y = y_position,
       label = significance
     ),
     inherit.aes = FALSE,
-    size = 6
+    size = 5
   ) +
-  theme_classic(base_size = 14) +
   labs(
     x = "Element",
     y = "Mean normalized wt. (%)",
     fill = "Species"
   ) +
+  theme_classic() +
   theme(
     axis.text.x = element_text(
       angle = 45,
@@ -469,9 +547,7 @@ p_bar <- ggplot(
     )
   )
 
-print(p_bar)
-
-
+p_bar
 ```
 
 element_stats %>%
