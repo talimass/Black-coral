@@ -1,0 +1,4 @@
+Coral,.y.,group1,group2,n1,n2,statistic,p,p.adj,p.adj.signif
+Stichopathes sp,Hardness,Inner,Spine,13,9,-2.7435916667099614,0.006077107847832755,0.018231323543498268,*
+Stichopathes sp,Hardness,Inner,Outer,13,14,-1.2347724259678046,0.21691521232786967,0.21691521232786967,ns
+Stichopathes sp,Hardness,Spine,Outer,9,14,1.671425062947587,0.09463774888945893,0.18927549777891786,ns

@@ -1,8 +1,53 @@
-# ---- Setup ----
+# ============================================================
+# INDENTATION / HARDNESS ANALYSIS
+# Antipathes grandis and Stichopathes sp.
+# ============================================================
+
+# Install packages once if needed:
+# install.packages(c("tidyverse", "readr", "car", "rstatix"))
+
 library(tidyverse)
 library(readr)
+library(car)
+library(rstatix)
 
-dat <- read_csv("/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/data/Indintation.csv") %>%
+# ============================================================
+# 1. Input and output paths
+# ============================================================
+
+input_file <- paste0(
+  "/Users/talimass/Documents/Documents - MacBook Pro/",
+  "GitHub/Black-coral/data/Indintation.csv"
+)
+
+out_dir <- paste0(
+  "/Users/talimass/Documents/Documents - MacBook Pro/",
+  "GitHub/Black-coral/output/Indentation"
+)
+
+if (!dir.exists(out_dir)) {
+  dir.create(
+    out_dir,
+    recursive = TRUE
+  )
+}
+
+cat(
+  "Input file:\n",
+  input_file,
+  "\n\nOutput folder:\n",
+  out_dir,
+  "\n\n"
+)
+
+# ============================================================
+# 2. Import and clean the data
+# ============================================================
+
+dat <- read_csv(
+  input_file,
+  show_col_types = FALSE
+) %>%
   rename(
     Coral = `Coral name`,
     Section = `section number`,
@@ -10,252 +55,720 @@ dat <- read_csv("/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-
     Hardness = `Hardness HV 0.1`
   ) %>%
   mutate(
-    Coral = as.factor(Coral),
-    Location = as.factor(Location)
-  ) %>%
-  filter(!is.na(Hardness), !is.na(Location))   # remove NA values
-
-
-# ---- Choose your output folder ----
-out_dir <- "/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black-coral/output"
-if(!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
-
-# ---- Boxplot A: Hardness by Coral (overall, colored by Coral) ----
-p1 <- ggplot(dat, aes(x = Coral, y = Hardness, fill = Coral)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA, width = 0.4) +        # narrower boxes
-  geom_jitter(color = "black", width = 0.1, size = 1, alpha = 0.6) +  # black jitter points
-  stat_boxplot(geom = "errorbar", width = 0.4) +                      # match error bar width
-  labs(
-    #title = "Hardness (HV 0.1) by Coral",
-    #x = "Coral name",
-    y = "Hardness HV 0.1"
-  ) +
-  theme_classic(base_size = 12) +
-  theme(
-    legend.position = "none",
-    axis.text.x = element_text(face = "italic", size = 14),  # change 14 to preferred size
-    axis.text.y = element_text(size = 14)
-  )
-
-# 👉 View in R
-print(p1)
-
-# Save plot
-ggsave(filename = file.path(out_dir, "Hardness_by_Coral.png"),
-       plot = p1, width = 8, height = 5, dpi = 300)
-
-# ---- Plot B: Hardness by Location within each Coral ----
-p2 <- ggplot(dat, aes(x = Location, y = Hardness, fill = Location)) +
-  geom_boxplot(alpha = 0.6, outlier.shape = NA) +
-  geom_jitter(color = "black", width = 0.1, size = 1, alpha = 0.6) +
-  stat_boxplot(geom = "errorbar", width = 0.75) +
-  facet_wrap(~ Coral, ncol = 2, strip.position = "bottom") +  # coral names at bottom
-  labs(
-    #title = "Hardness (HV 0.1) by Location within Each Coral",
-    x = NULL,   # remove axis title
-    y = "Hardness HV 0.1"
-  ) +
-  scale_fill_manual(
-    values = c(
-      "top"    = "#1f77b4",  # blue
-      "middle" = "#ff7f0e",  # orange
-      "spin"   = "#2ca02c"   # green
+    Coral = as.character(Coral) %>%
+      str_replace_all("\u00A0", " ") %>%
+      str_squish(),
+    
+    Coral = case_when(
+      Coral == "Anti" ~ "Antipathes grandis",
+      Coral == "Stico" ~ "Stichopathes sp",
+      TRUE ~ Coral
+    ),
+    
+    Location = as.character(Location) %>%
+      str_replace_all("\u00A0", " ") %>%
+      str_to_lower() %>%
+      str_squish(),
+    
+    # Standardize location names
+    Location = case_when(
+      Location %in% c("middle", "inner") ~ "Inner",
+      Location %in% c("spin", "spine") ~ "Spine",
+      Location %in% c("top", "outer") ~ "Outer",
+      TRUE ~ Location
+    ),
+    
+    Hardness = as.numeric(Hardness),
+    
+    Coral = factor(
+      Coral,
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    ),
+    
+    Location = factor(
+      Location,
+      levels = c(
+        "Inner",
+        "Spine",
+        "Outer"
+      )
     )
-  ) +
-  theme_classic(base_size = 12) +
-  theme(
-    strip.background = element_blank(),
-    strip.placement  = "outside",
-    strip.text       = element_text(face = "italic", size = 14),  # larger facet labels
-    axis.text.y      = element_text(size = 14),                   # larger y-axis text
-    axis.text.x      = element_blank(),
-    axis.ticks.x     = element_blank()
+  ) %>%
+  filter(
+    !is.na(Coral),
+    !is.na(Location),
+    !is.na(Hardness)
   )
 
+# Confirm the cleaned data
+cat("Number of observations:", nrow(dat), "\n\n")
+
+print(
+  table(
+    dat$Coral,
+    dat$Location,
+    useNA = "ifany"
+  )
+)
+
+# Save the cleaned dataset
+write_csv(
+  dat,
+  file.path(
+    out_dir,
+    "Indentation_cleaned.csv"
+  )
+)
 
 
-print(p2)
 
-ggsave(filename = file.path(out_dir, "Hardness_by_Location_within_Coral.png"),
-       plot = p2, width = 10, height = 6, dpi = 300)
------------------------------------
-  # ---- Setup ----
-# install.packages(c("tidyverse","readr","car","rstatix"))  # if needed
-library(tidyverse)
-library(readr)
-library(car)       # Levene's test
-library(rstatix)   # tidy tests (shapiro_test, anova_test, kruskal_test, dunn_test, etc.)
+# ============================================================
+# 5. Assumption checks
+# ============================================================
 
-dat <- read_csv("/Users/talimass/Documents/Documents - MacBook Pro/GitHub/Black coral/data/Indintation.csv") %>%
-  rename(
-    Coral = `Coral name`,
-    Section = `section number`,
-    Location = location,
-    Hardness = `Hardness HV 0.1`
-  ) %>%
-  mutate(
-    Coral = as.factor(Coral),
-    Location = as.factor(Location)
-  ) %>%
-  filter(!is.na(Hardness))   # remove NA values
+# Shapiro-Wilk normality test within each species
+shapiro_by_coral <- dat %>%
+  group_by(Coral) %>%
+  shapiro_test(Hardness)
 
-# =========================
-# A) BETWEEN CORAL NAMES
-# =========================
-
-# --- Assumption checks (parametric path) ---
-# Normality within each Coral
-shapiro_by_coral <- dat %>% group_by(Coral) %>% shapiro_test(Hardness)
+cat("\nShapiro-Wilk tests by species:\n")
 print(shapiro_by_coral)
 
-# Homogeneity of variance
-levene_between_coral <- car::leveneTest(Hardness ~ Coral, data = dat)
+write_csv(
+  shapiro_by_coral,
+  file.path(
+    out_dir,
+    "Shapiro_by_Coral.csv"
+  )
+)
+
+# Shapiro-Wilk normality test within each species and location
+shapiro_by_location <- dat %>%
+  group_by(
+    Coral,
+    Location
+  ) %>%
+  filter(n() >= 3) %>%
+  shapiro_test(Hardness)
+
+cat("\nShapiro-Wilk tests by species and location:\n")
+print(shapiro_by_location)
+
+write_csv(
+  shapiro_by_location,
+  file.path(
+    out_dir,
+    "Shapiro_by_Coral_and_Location.csv"
+  )
+)
+
+# Homogeneity of variance between species
+levene_between_coral <- car::leveneTest(
+  Hardness ~ Coral,
+  data = dat
+)
+
+cat("\nLevene test between species:\n")
 print(levene_between_coral)
 
-# --- Parametric: One-way ANOVA + Tukey (use if Shapiro p>0.05 for all groups AND Levene p>0.05) ---
-#fit_coral <- aov(Hardness ~ Coral, data = dat)
-#summary(fit_coral)
+write.csv(
+  as.data.frame(levene_between_coral),
+  file.path(
+    out_dir,
+    "Levene_between_Corals.csv"
+  ),
+  row.names = FALSE
+)
 
-# Effect size
-#eta_between <- rstatix::eta_squared(fit_coral, partial = FALSE)
-#print(eta_between)
+# Homogeneity of variance across species × location groups
+levene_species_location <- car::leveneTest(
+  Hardness ~ interaction(Coral, Location),
+  data = dat
+)
 
-# Post-hoc (Tukey)
-#tukey_between <- TukeyHSD(fit_coral)
-#print(tukey_between)
+cat("\nLevene test across species and locations:\n")
+print(levene_species_location)
 
-# --- Nonparametric: Kruskal–Wallis + Dunn (use if assumptions fail) ---
-# Kruskal–Wallis test (overall test)
-kw_between <- kruskal_test(dat, Hardness ~ Coral)
+write.csv(
+  as.data.frame(levene_species_location),
+  file.path(
+    out_dir,
+    "Levene_Coral_by_Location.csv"
+  ),
+  row.names = FALSE
+)
+
+# ============================================================
+# 6. Overall comparison between species
+# ============================================================
+
+# Kruskal-Wallis test
+kw_between <- dat %>%
+  kruskal_test(
+    Hardness ~ Coral
+  )
+
+cat("\nKruskal-Wallis comparison between species:\n")
 print(kw_between)
 
-# Effect size (eta-squared for Kruskal-Wallis)
-kw_between_eff <- kruskal_effsize(dat, Hardness ~ Coral)
+# Effect size
+kw_between_eff <- dat %>%
+  kruskal_effsize(
+    Hardness ~ Coral
+  )
+
+cat("\nKruskal-Wallis effect size:\n")
 print(kw_between_eff)
 
-# Dunn post-hoc comparisons with Holm correction
-dunn_between <- dunn_test(dat, Hardness ~ Coral, p.adjust.method = "holm")
+# Dunn pairwise comparison with Holm correction
+dunn_between <- dat %>%
+  dunn_test(
+    Hardness ~ Coral,
+    p.adjust.method = "holm"
+  )
+
+cat("\nDunn comparison between species:\n")
 print(dunn_between)
 
-# ---- Save results to CSV ----
-write_csv(kw_between,      file.path(out_dir, "KruskalWallis_between_corals.csv"))
-write_csv(kw_between_eff,  file.path(out_dir, "KruskalWallis_effectsize_between_corals.csv"))
-write_csv(dunn_between,    file.path(out_dir, "Dunn_posthoc_between_corals.csv"))
+write_csv(
+  kw_between,
+  file.path(
+    out_dir,
+    "KruskalWallis_between_corals.csv"
+  )
+)
 
-# =========================
-# B)  Within-coral tests: Hardness ~ Location, save to files ====
-# Uses: Kruskal–Wallis (overall per coral) + Dunn post-hoc (Holm)
-# If 'dat' already exists in your session, this will reuse it.
-# =========================
+write_csv(
+  kw_between_eff,
+  file.path(
+    out_dir,
+    "KruskalWallis_effectsize_between_corals.csv"
+  )
+)
+
+write_csv(
+  dunn_between,
+  file.path(
+    out_dir,
+    "Dunn_posthoc_between_corals.csv"
+  )
+)
+
+# ============================================================
+# Prepare statistical annotations
+# ============================================================
+
+# Convert adjusted P-values to significance symbols
+significance_symbol <- function(p) {
+  case_when(
+    is.na(p)  ~ "",
+    p < 0.001 ~ "***",
+    p < 0.01  ~ "**",
+    p < 0.05  ~ "*",
+    TRUE      ~ ""
+  )
+}
+
+# ------------------------------------------------------------
+# A. Species comparison
+# ------------------------------------------------------------
+
+dunn_between_sig <- dunn_between %>%
+  mutate(
+    significance = significance_symbol(p.adj)
+  ) %>%
+  filter(significance != "") %>%
+  mutate(
+    y.position = max(dat$Hardness, na.rm = TRUE) +
+      0.08 * diff(range(dat$Hardness, na.rm = TRUE))
+  )
+
+# ------------------------------------------------------------
+# B. Location comparisons within each species
+# ------------------------------------------------------------
+
+location_panel_positions <- dat %>%
+  group_by(Coral) %>%
+  summarise(
+    panel_max = max(Hardness, na.rm = TRUE),
+    panel_min = min(Hardness, na.rm = TRUE),
+    panel_range = panel_max - panel_min,
+    .groups = "drop"
+  )
+
+dunn_within_sig <- dunn_within %>%
+  mutate(
+    significance = significance_symbol(p.adj)
+  ) %>%
+  filter(significance != "") %>%
+  group_by(Coral) %>%
+  arrange(p.adj, .by_group = TRUE) %>%
+  mutate(
+    comparison_number = row_number()
+  ) %>%
+  ungroup() %>%
+  left_join(
+    location_panel_positions,
+    by = "Coral"
+  ) %>%
+  mutate(
+    panel_range = pmax(panel_range, 1),
+    y.position = panel_max +
+      panel_range *
+      (
+        0.10 +
+          0.14 * (comparison_number - 1)
+      )
+  )
+
+print(dunn_between_sig)
+print(dunn_within_sig)
 
 
-# Clean: drop NA Hardness
-dat <- dat %>% filter(!is.na(Hardness))
+# ============================================================
+# 7. Comparisons among locations within each species
+# ============================================================
 
-
-
-# Keep only corals with at least 2 distinct locations
 valid_dat <- dat %>%
   group_by(Coral) %>%
-  filter(n_distinct(Location) >= 2) %>%
+  filter(
+    n_distinct(Location) >= 2
+  ) %>%
   ungroup()
 
-# --- Kruskal–Wallis per coral
+# Kruskal-Wallis test within each species
 kw_within <- valid_dat %>%
   group_by(Coral) %>%
-  kruskal_test(Hardness ~ Location) %>%
+  kruskal_test(
+    Hardness ~ Location
+  ) %>%
   ungroup()
 
-print("===== Kruskal–Wallis results per Coral =====")
+cat("\nKruskal-Wallis tests among locations within species:\n")
 print(kw_within)
 
-write_csv(kw_within, file.path(out_dir, "KW_within_coral_by_location.csv"))
-
-# --- Effect size per coral
+# Effect size within each species
 eff_within <- valid_dat %>%
   group_by(Coral) %>%
-  kruskal_effsize(Hardness ~ Location) %>%
+  kruskal_effsize(
+    Hardness ~ Location
+  ) %>%
   ungroup()
 
-print("===== Effect sizes (eta²[H]) per Coral =====")
+cat("\nLocation effect sizes within species:\n")
 print(eff_within)
 
-
-
-# --- Dunn post-hoc per coral
+# Dunn post hoc tests within each species
 dunn_within <- valid_dat %>%
   group_by(Coral) %>%
-  dunn_test(Hardness ~ Location, p.adjust.method = "holm") %>%
+  dunn_test(
+    Hardness ~ Location,
+    p.adjust.method = "holm"
+  ) %>%
   ungroup()
 
-print("===== Dunn post-hoc (Holm adjusted) per Coral =====")
+cat("\nDunn location comparisons within species:\n")
 print(dunn_within)
 
-# Save combined tables
-write_csv(kw_within,  file.path(out_dir, "KW_within_coral_by_location.csv"))
-write_csv(eff_within, file.path(out_dir, "EffectSize_within_coral_by_location.csv"))
-write_csv(dunn_within, file.path(out_dir, "Dunn_within_coral_by_location.csv"))
+write_csv(
+  kw_within,
+  file.path(
+    out_dir,
+    "KW_within_coral_by_location.csv"
+  )
+)
 
-# --- (Optional) also save one Dunn CSV per coral for convenience
+write_csv(
+  eff_within,
+  file.path(
+    out_dir,
+    "EffectSize_within_coral_by_location.csv"
+  )
+)
+
+write_csv(
+  dunn_within,
+  file.path(
+    out_dir,
+    "Dunn_within_coral_by_location.csv"
+  )
+)
+
+# Save a separate Dunn table for each species
 safe_name <- function(x) {
+  
   x <- as.character(x)
-  x <- gsub("[^A-Za-z0-9]+", "_", x)   # replace non-alphanumerics with _
-  gsub("_+$", "", x)                   # trim trailing underscores
+  
+  x <- gsub(
+    "[^A-Za-z0-9]+",
+    "_",
+    x
+  )
+  
+  gsub(
+    "_+$",
+    "",
+    x
+  )
 }
 
 dunn_within %>%
   group_split(Coral) %>%
   walk(function(dfc) {
-    nm <- safe_name(unique(dfc$Coral))
-    write_csv(dfc, file.path(out_dir, paste0("Dunn_", nm, "_by_location.csv")))
+    
+    coral_name <- unique(dfc$Coral)
+    file_name <- safe_name(coral_name)
+    
+    write_csv(
+      dfc,
+      file.path(
+        out_dir,
+        paste0(
+          "Dunn_",
+          file_name,
+          "_by_location.csv"
+        )
+      )
+    )
   })
 
-# ---- Quick console summary
-message("Saved files to: ", out_dir)
-print(kw_within)
-print(eff_within)
-print(dunn_within)
+# ============================================================
+# 8. Descriptive statistics
+# ============================================================
 
-
-# =========================
-# C) Nice, compact tables (optional)
-# =========================
-# Summary between corals
+# Summary by species
 summary_between <- dat %>%
   group_by(Coral) %>%
   summarise(
     n = n(),
-    mean = mean(Hardness, na.rm = TRUE),
-    sd = sd(Hardness, na.rm = TRUE),
-    median = median(Hardness, na.rm = TRUE),
-    q25 = quantile(Hardness, 0.25, na.rm = TRUE),
-    q75 = quantile(Hardness, 0.75, na.rm = TRUE),
+    mean = mean(
+      Hardness,
+      na.rm = TRUE
+    ),
+    sd = sd(
+      Hardness,
+      na.rm = TRUE
+    ),
+    median = median(
+      Hardness,
+      na.rm = TRUE
+    ),
+    q25 = quantile(
+      Hardness,
+      0.25,
+      na.rm = TRUE
+    ),
+    q75 = quantile(
+      Hardness,
+      0.75,
+      na.rm = TRUE
+    ),
     .groups = "drop"
   )
 
-print("===== Summary by Coral =====")
+cat("\nSummary by species:\n")
 print(summary_between)
 
-# Save to CSV
-write_csv(summary_between, file.path(out_dir, "Summary_by_Coral.csv"))
+write_csv(
+  summary_between,
+  file.path(
+    out_dir,
+    "Summary_by_Coral.csv"
+  )
+)
 
-# Summary within corals by location
+# Summary by species and skeletal location
 summary_within <- dat %>%
-  group_by(Coral, Location) %>%
+  group_by(
+    Coral,
+    Location
+  ) %>%
   summarise(
     n = n(),
-    mean = mean(Hardness, na.rm = TRUE),
-    sd = sd(Hardness, na.rm = TRUE),
-    median = median(Hardness, na.rm = TRUE),
-    q25 = quantile(Hardness, 0.25, na.rm = TRUE),
-    q75 = quantile(Hardness, 0.75, na.rm = TRUE),
+    mean = mean(
+      Hardness,
+      na.rm = TRUE
+    ),
+    sd = sd(
+      Hardness,
+      na.rm = TRUE
+    ),
+    median = median(
+      Hardness,
+      na.rm = TRUE
+    ),
+    q25 = quantile(
+      Hardness,
+      0.25,
+      na.rm = TRUE
+    ),
+    q75 = quantile(
+      Hardness,
+      0.75,
+      na.rm = TRUE
+    ),
     .groups = "drop"
   )
 
-print("===== Summary by Coral and Location =====")
+cat("\nSummary by species and skeletal location:\n")
 print(summary_within)
 
-# Save to CSV
-write_csv(summary_within, file.path(out_dir, "Summary_by_Coral_and_Location.csv"))
+write_csv(
+  summary_within,
+  file.path(
+    out_dir,
+    "Summary_by_Coral_and_Location.csv"
+  )
+)
 
-message("Summaries saved to: ", out_dir)
+
+# ============================================================
+# Plot A: Overall hardness comparison between species
+# ============================================================
+
+p1 <- ggplot(
+  dat,
+  aes(
+    x = Coral,
+    y = Hardness,
+    fill = Coral
+  )
+) +
+  geom_boxplot(
+    alpha = 0.65,
+    outlier.shape = NA,
+    width = 0.45
+  ) +
+  stat_boxplot(
+    geom = "errorbar",
+    width = 0.35
+  ) +
+  geom_jitter(
+    colour = "black",
+    width = 0.08,
+    height = 0,
+    size = 1.8,
+    alpha = 0.65
+  ) +
+  
+  ggpubr::stat_pvalue_manual(
+    dunn_between_sig,
+    label = "significance",
+    xmin = "group1",
+    xmax = "group2",
+    y.position = "y.position",
+    tip.length = 0.015,
+    bracket.size = 0.5,
+    size = 6,
+    inherit.aes = FALSE
+  ) +
+  
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0.05, 0.18)
+    )
+  ) +
+  
+  labs(
+    x = NULL,
+    y = "Hardness HV 0.1"
+  ) +
+  
+  theme_classic(
+    base_size = 12
+  ) +
+  
+  theme(
+    legend.position = "none",
+    
+    axis.text.x = element_text(
+      face = "italic",
+      size = 14
+    ),
+    
+    axis.text.y = element_text(
+      size = 14
+    ),
+    
+    axis.title.y = element_text(
+      size = 14
+    )
+  )
+
+print(p1)
+
+ggsave(
+  filename = file.path(
+    out_dir,
+    "Hardness_by_Coral_with_statistics.png"
+  ),
+  plot = p1,
+  width = 8,
+  height = 5.5,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(
+    out_dir,
+    "Hardness_by_Coral_with_statistics.pdf"
+  ),
+  plot = p1,
+  width = 8,
+  height = 5.5
+)
+
+# ============================================================
+# Plot B: Hardness by skeletal location within each species
+# ============================================================
+
+p2 <- ggplot(
+  dat,
+  aes(
+    x = Location,
+    y = Hardness,
+    fill = Location
+  )
+) +
+  geom_boxplot(
+    alpha = 0.65,
+    outlier.shape = NA,
+    width = 0.65
+  ) +
+  stat_boxplot(
+    geom = "errorbar",
+    width = 0.45
+  ) +
+  geom_jitter(
+    colour = "black",
+    width = 0.08,
+    height = 0,
+    size = 1.8,
+    alpha = 0.65
+  ) +
+  
+  ggpubr::stat_pvalue_manual(
+    dunn_within_sig,
+    label = "significance",
+    xmin = "group1",
+    xmax = "group2",
+    y.position = "y.position",
+    tip.length = 0.015,
+    bracket.size = 0.5,
+    size = 5.5,
+    inherit.aes = FALSE
+  ) +
+  
+  facet_wrap(
+    ~ Coral,
+    ncol = 2,
+    strip.position = "bottom",
+    scales = "free_y"
+  ) +
+  
+  scale_fill_manual(
+    values = c(
+      "Inner" = "#ff7f0e",
+      "Spine" = "#2ca02c",
+      "Outer" = "#1f77b4"
+    ),
+    breaks = c(
+      "Inner",
+      "Spine",
+      "Outer"
+    )
+  ) +
+  
+  scale_x_discrete(
+    labels = c(
+      "Inner" = "Inner",
+      "Spine" = "Spine",
+      "Outer" = "Outer"
+    )
+  ) +
+  
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0.05, 0.25)
+    )
+  ) +
+  
+  labs(
+    x = NULL,
+    y = "Hardness HV 0.1",
+    fill = "Skeletal location"
+  ) +
+  
+  theme_classic(
+    base_size = 12
+  ) +
+  
+  theme(
+    strip.background = element_blank(),
+    
+    strip.placement = "outside",
+    
+    strip.text = element_text(
+      face = "italic",
+      size = 14
+    ),
+    
+    axis.text.x = element_text(
+      size = 12,
+      angle = 30,
+      hjust = 1
+    ),
+    
+    axis.text.y = element_text(
+      size = 14
+    ),
+    
+    axis.title.y = element_text(
+      size = 14
+    ),
+    
+    legend.title = element_text(
+      size = 12
+    ),
+    
+    legend.text = element_text(
+      size = 11
+    )
+  )
+
+print(p2)
+
+ggsave(
+  filename = file.path(
+    out_dir,
+    "Hardness_by_Location_within_Coral_with_statistics.png"
+  ),
+  plot = p2,
+  width = 10,
+  height = 6.5,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(
+    out_dir,
+    "Hardness_by_Location_within_Coral_with_statistics.pdf"
+  ),
+  plot = p2,
+  width = 10,
+  height = 6.5
+)
+# ============================================================
+# 9. Completion message
+# ============================================================
+
+cat(
+  "\n========================================\n",
+  "Indentation analysis completed.\n",
+  "All figures and statistical tables were saved to:\n",
+  out_dir,
+  "\n========================================\n"
+)

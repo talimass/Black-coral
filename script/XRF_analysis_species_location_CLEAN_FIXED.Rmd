@@ -1,0 +1,1798 @@
+---
+title: "XRF Elemental Analysis: Species and Skeletal Location"
+author: "Tali Mass"
+date: "2026-07-24"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    theme: readable
+  word_document:
+    toc: true
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center"
+)
+
+required_packages <- c(
+  "tidyverse",
+  "viridis",
+  "vegan",
+  "pheatmap",
+  "lme4",
+  "lmerTest",
+  "emmeans"
+)
+
+missing_packages <- required_packages[
+  !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
+]
+
+if (length(missing_packages) > 0) {
+  stop(
+    "Install the following packages before knitting: ",
+    paste(missing_packages, collapse = ", ")
+  )
+}
+
+library(tidyverse)
+library(viridis)
+library(vegan)
+library(pheatmap)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+
+# ------------------------------------------------------------
+# File locations
+# ------------------------------------------------------------
+input_file <- paste0(
+  "/Users/talimass/Documents/Documents - MacBook Pro/",
+  "GitHub/Black-coral/data/XRF_metadata.csv"
+)
+
+output_dir <- paste0(
+  "/Users/talimass/Documents/Documents - MacBook Pro/",
+  "GitHub/Black-coral/output/XRF_species_location"
+)
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+if (!file.exists(input_file)) {
+  stop("Input file was not found: ", input_file)
+}
+
+cat("Input file:\n", input_file, "\n\n")
+cat("Output folder:\n", output_dir, "\n")
+
+# ------------------------------------------------------------
+# Fixed orders used throughout the report
+# ------------------------------------------------------------
+species_order <- c(
+  "Antipathes grandis",
+  "Stichopathes sp"
+)
+
+location_order <- c(
+  "Inner",
+  "Outer",
+  "Spine"
+)
+
+element_order <- c(
+  "Oxygen",
+  "Magnesium",
+  "Silicon",
+  "Phosphorus",
+  "Sulfur",
+  "Chlorine",
+  "Calcium",
+  "Bromine",
+  "Strontium",
+  "Iodine"
+)
+
+planned_elements <- c(
+  "Calcium",
+  "Silicon",
+  "Chlorine",
+  "Bromine",
+  "Iodine"
+)
+```
+
+# Overview
+
+This report compares XRF elemental composition among three skeletal locations (Inner, Outer, and Spine) in two black coral species. Colonies are treated as biological replicates. Multiple ROIs within the same colony and skeletal location are averaged before statistical analysis.
+
+# Import and clean the data
+
+The metadata CSV is read using MacRoman encoding because the updated file contains a non-breaking space encoded in this format. Species and location labels are standardized before filtering.
+
+```{r read-and-clean-data}
+xrf_raw <- readr::read_csv(
+  input_file,
+  locale = readr::locale(encoding = "MacRoman"),
+  show_col_types = FALSE,
+  trim_ws = TRUE,
+  progress = FALSE
+)
+
+required_columns <- c(
+  "Species", "Colony", "ROI", "Location", "SourceFile",
+  "Element", "AN", "Series", "Net", "WtPercent",
+  "NormWtPercent", "NormAtPercent", "Error"
+)
+
+missing_columns <- setdiff(required_columns, names(xrf_raw))
+
+if (length(missing_columns) > 0) {
+  stop(
+    "The following required columns are missing: ",
+    paste(missing_columns, collapse = ", ")
+  )
+}
+
+cat("Raw species labels:\n")
+print(unique(xrf_raw$Species))
+cat("\nRaw location labels:\n")
+print(unique(xrf_raw$Location))
+
+xrf <- xrf_raw %>%
+  mutate(
+    Species = Species %>%
+      as.character() %>%
+      str_replace_all("\u00A0", " ") %>%
+      str_replace_all("Ê", "") %>%
+      str_squish(),
+
+    Species = case_when(
+      Species == "Anti" ~ "Antipathes grandis",
+      Species == "Stico" ~ "Stichopathes sp",
+      TRUE ~ Species
+    ),
+
+    Location = Location %>%
+      as.character() %>%
+      str_replace_all("\u00A0", " ") %>%
+      str_to_lower() %>%
+      str_squish(),
+
+    Location = case_when(
+      Location == "inner" ~ "Inner",
+      Location == "outer" ~ "Outer",
+      Location %in% c("spin", "spine") ~ "Spine",
+      TRUE ~ Location
+    ),
+
+    Element = Element %>%
+      as.character() %>%
+      str_squish(),
+
+    ROI = as.character(ROI),
+    ROI = case_when(
+      ROI == "RO2" ~ "ROI2",
+      TRUE ~ ROI
+    ),
+
+    Colony = as.integer(Colony),
+    NormWtPercent = as.numeric(NormWtPercent)
+  )
+
+cat("\nCleaned species labels before filtering:\n")
+print(unique(xrf$Species))
+cat("\nCleaned location labels before filtering:\n")
+print(unique(xrf$Location))
+
+xrf <- xrf %>%
+  filter(
+    Species %in% species_order,
+    Location %in% location_order,
+    !is.na(Colony),
+    !is.na(Element),
+    Element != "",
+    !is.na(NormWtPercent)
+  ) %>%
+  mutate(
+    Species = factor(Species, levels = species_order),
+    Location = factor(Location, levels = location_order),
+    ColonyID = interaction(Species, Colony, drop = TRUE),
+    SampleID = paste(Species, Colony, Location, ROI, sep = "_")
+  ) %>%
+  droplevels()
+
+if (nrow(xrf) == 0) {
+  stop(
+    "No rows remain after cleaning. Inspect the raw and cleaned labels printed above."
+  )
+}
+
+cat("\nRows after cleaning:", nrow(xrf), "\n")
+print(table(xrf$Species, xrf$Location, useNA = "ifany"))
+```
+
+# Data checks
+
+```{r data-checks}
+roi_counts <- xrf %>%
+  distinct(Species, Colony, Location, ROI) %>%
+  count(Species, Colony, Location, name = "Number_of_ROIs")
+
+colony_counts <- xrf %>%
+  distinct(Species, Colony, Location) %>%
+  count(Species, Location, name = "Number_of_colonies")
+
+roi_counts
+colony_counts
+
+write.csv(
+  roi_counts,
+  file.path(output_dir, "ROI_counts_by_colony_and_location.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  colony_counts,
+  file.path(output_dir, "Colony_counts_by_species_and_location.csv"),
+  row.names = FALSE
+)
+```
+
+# Colony-level data
+
+Multiple ROIs are averaged within each colony, location, and element so that each colony contributes equally to the analyses.
+
+```{r colony-level-data}
+colony_location <- xrf %>%
+  group_by(Species, Colony, ColonyID, Location, Element) %>%
+  summarise(
+    MeanNormWtPercent = mean(NormWtPercent, na.rm = TRUE),
+    NumberOfROIs = n(),
+    .groups = "drop"
+  )
+
+if (nrow(colony_location) == 0) {
+  stop("The colony-level dataset is empty.")
+}
+
+head(colony_location)
+```
+
+# Average elemental composition
+
+Rhodium is excluded from this figure and from the location comparisons displayed on it. It remains in the original dataset and in the multivariate analyses.
+
+```{r prepare-composition-data}
+composition_data <- colony_location %>%
+  filter(Element != "Rhodium") %>%
+  mutate(
+    Element = factor(Element, levels = element_order)
+  ) %>%
+  filter(!is.na(Element)) %>%
+  droplevels()
+
+if (nrow(composition_data) == 0) {
+  stop(
+    "No rows remain for the composition plot. Check the element names in the CSV."
+  )
+}
+
+xrf_summary <- composition_data %>%
+  group_by(Species, Location, Element) %>%
+  summarise(
+    Mean = mean(MeanNormWtPercent, na.rm = TRUE),
+    SD = sd(MeanNormWtPercent, na.rm = TRUE),
+    N = n_distinct(ColonyID),
+    SE = SD / sqrt(N),
+    .groups = "drop"
+  ) %>%
+  mutate(SE = replace_na(SE, 0))
+
+if (nrow(xrf_summary) == 0) {
+  stop("The composition summary is empty.")
+}
+
+xrf_summary
+
+write.csv(
+  xrf_summary,
+  file.path(output_dir, "XRF_summary_by_species_and_location.csv"),
+  row.names = FALSE
+)
+```
+
+## Location comparisons within each species
+
+For each element and species, a mixed-effects model compares Inner, Outer, and Spine, with colony identity as a random intercept. Tukey-adjusted pairwise comparisons are calculated. The figure displays only the strongest significant result per species and element using `*`, `**`, or `***`; non-significant results are not labelled.
+
+```{r location-comparison-models}
+location_model_data <- composition_data %>%
+  mutate(
+    Species = droplevels(Species),
+    Location = droplevels(Location)
+  )
+
+location_anova_list <- list()
+location_pairwise_list <- list()
+location_diagnostics_list <- list()
+
+model_groups <- location_model_data %>%
+  distinct(Species, Element) %>%
+  arrange(Species, Element)
+
+for (i in seq_len(nrow(model_groups))) {
+
+  current_species <- model_groups$Species[i]
+  current_element <- model_groups$Element[i]
+
+  tmp <- location_model_data %>%
+    filter(
+      Species == current_species,
+      Element == current_element
+    ) %>%
+    droplevels()
+
+  if (
+    nrow(tmp) >= 4 &&
+    n_distinct(tmp$Location) >= 2 &&
+    n_distinct(tmp$ColonyID) >= 2
+  ) {
+
+    model <- tryCatch(
+      lmer(
+        MeanNormWtPercent ~ Location + (1 | ColonyID),
+        data = tmp,
+        REML = TRUE
+      ),
+      error = function(e) NULL
+    )
+
+    if (!is.null(model)) {
+
+      key <- paste(current_species, current_element, sep = "__")
+
+      location_anova_list[[key]] <- tryCatch(
+        as.data.frame(anova(model, type = 3)) %>%
+          rownames_to_column("Term") %>%
+          mutate(
+            Species = as.character(current_species),
+            Element = as.character(current_element),
+            .before = 1
+          ),
+        error = function(e) tibble()
+      )
+
+      location_pairwise_list[[key]] <- tryCatch({
+        emm <- emmeans(model, ~ Location)
+        as.data.frame(pairs(emm, adjust = "tukey")) %>%
+          mutate(
+            Species = as.character(current_species),
+            Element = as.character(current_element),
+            .before = 1
+          )
+      }, error = function(e) tibble())
+
+      location_diagnostics_list[[key]] <- tibble(
+        Species = as.character(current_species),
+        Element = as.character(current_element),
+        Number_of_rows = nrow(tmp),
+        Number_of_colonies = n_distinct(tmp$ColonyID),
+        Singular_fit = isSingular(model, tol = 1e-4),
+        Residual_SD = sigma(model)
+      )
+    }
+  }
+}
+
+all_location_anova <- bind_rows(location_anova_list)
+all_location_pairwise <- bind_rows(location_pairwise_list)
+location_model_diagnostics <- bind_rows(location_diagnostics_list)
+
+write.csv(
+  all_location_anova,
+  file.path(output_dir, "All_elements_location_mixed_model_ANOVA.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  all_location_pairwise,
+  file.path(output_dir, "All_elements_pairwise_locations_within_species.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  location_model_diagnostics,
+  file.path(output_dir, "All_elements_location_model_diagnostics.csv"),
+  row.names = FALSE
+)
+```
+
+```{r composition-annotations}
+if (nrow(all_location_pairwise) > 0) {
+
+  location_annotations <- all_location_pairwise %>%
+    mutate(
+      Element = as.character(Element),
+      Species = as.character(Species),
+      significance = case_when(
+        is.na(p.value)  ~ "",
+        p.value < 0.001 ~ "***",
+        p.value < 0.01  ~ "**",
+        p.value < 0.05  ~ "*",
+        TRUE            ~ ""
+      )
+    ) %>%
+    filter(significance != "") %>%
+    group_by(Element, Species) %>%
+    summarise(
+      statistic_label = case_when(
+        any(significance == "***") ~ "***",
+        any(significance == "**")  ~ "**",
+        any(significance == "*")   ~ "*",
+        TRUE                        ~ ""
+      ),
+      .groups = "drop"
+    )
+
+} else {
+
+  location_annotations <- tibble(
+    Element = character(),
+    Species = character(),
+    statistic_label = character()
+  )
+}
+
+annotation_positions <- xrf_summary %>%
+  mutate(
+    Element = as.character(Element),
+    Species = as.character(Species)
+  ) %>%
+  group_by(Element, Species) %>%
+  summarise(
+    panel_max = max(Mean + SE, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    y_position = if_else(
+      is.finite(panel_max) & panel_max > 0,
+      panel_max * 1.18,
+      0.1
+    )
+  )
+
+composition_annotations <- location_annotations %>%
+  inner_join(
+    annotation_positions,
+    by = c("Element", "Species")
+  ) %>%
+  mutate(
+    Element = factor(Element, levels = element_order),
+    Species = factor(Species, levels = species_order)
+  ) %>%
+  filter(
+    !is.na(Element),
+    !is.na(Species),
+    statistic_label != ""
+  )
+
+composition_annotations
+
+write.csv(
+  composition_annotations,
+  file.path(output_dir, "Average_composition_location_annotations.csv"),
+  row.names = FALSE
+)
+```
+
+```{r composition-barplot, fig.width=14, fig.height=10}
+average_composition_plot <- ggplot(
+  xrf_summary,
+  aes(
+    x = Element,
+    y = Mean,
+    fill = Location
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7,
+    colour = "black"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = pmax(Mean - SE, 0),
+      ymax = Mean + SE
+    ),
+    position = position_dodge(width = 0.8),
+    width = 0.18,
+    linewidth = 0.5
+  ) +
+  geom_text(
+    data = composition_annotations,
+    aes(
+      x = Element,
+      y = y_position,
+      label = statistic_label
+    ),
+    inherit.aes = FALSE,
+    size = 4.5,
+    fontface = "bold",
+    vjust = 0
+  ) +
+  facet_wrap(
+    ~ Species,
+    ncol = 1,
+    scales = "free_y",
+    drop = TRUE
+  ) +
+  labs(
+    title = "Average elemental composition",
+    x = "Element",
+    y = "Mean normalized wt. (%)",
+    fill = "Location"
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),
+    axis.title = element_text(size = 13),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    strip.text = element_text(size = 12, face = "bold"),
+    legend.title = element_text(size = 11),
+    legend.text = element_text(size = 10)
+  )
+
+average_composition_plot
+```
+
+```{r save-composition-plot}
+ggsave(
+  file.path(output_dir, "XRF_composition_species_location_with_statistics.pdf"),
+  plot = average_composition_plot,
+  width = 14,
+  height = 10
+)
+
+ggsave(
+  file.path(output_dir, "XRF_composition_species_location_with_statistics.png"),
+  plot = average_composition_plot,
+  width = 14,
+  height = 10,
+  dpi = 300
+)
+```
+
+# Heatmap of colony-location profiles
+
+```{r heatmap-preparation}
+xrf_wide <- colony_location %>%
+  select(Species, Colony, ColonyID, Location, Element, MeanNormWtPercent) %>%
+  pivot_wider(
+    names_from = Element,
+    values_from = MeanNormWtPercent,
+    values_fill = 0
+  )
+
+metadata_location <- xrf_wide %>%
+  select(Species, Colony, ColonyID, Location)
+
+element_matrix_location <- xrf_wide %>%
+  select(-Species, -Colony, -ColonyID, -Location) %>%
+  as.data.frame()
+
+keep_elements <- vapply(
+  element_matrix_location,
+  function(z) var(z, na.rm = TRUE) > 0,
+  logical(1)
+)
+
+element_matrix_location <- element_matrix_location[
+  , keep_elements, drop = FALSE
+]
+
+if (ncol(element_matrix_location) < 2) {
+  stop("Fewer than two variable elements remain for the heatmap and PCA.")
+}
+
+rownames(element_matrix_location) <- paste(
+  metadata_location$Species,
+  metadata_location$Colony,
+  metadata_location$Location,
+  sep = "_"
+)
+```
+
+```{r clustered-heatmap, fig.width=11, fig.height=9}
+heatmap_matrix_scaled <- scale(as.matrix(element_matrix_location))
+
+annotation_row <- data.frame(
+  Species = metadata_location$Species,
+  Location = metadata_location$Location
+)
+rownames(annotation_row) <- rownames(heatmap_matrix_scaled)
+
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "XRF elemental composition by species and skeletal location"
+)
+```
+
+```{r save-clustered-heatmap}
+pdf(
+  file.path(output_dir, "XRF_clustered_heatmap_species_location.pdf"),
+  width = 11,
+  height = 9
+)
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "XRF elemental composition by species and skeletal location"
+)
+dev.off()
+
+png(
+  file.path(output_dir, "XRF_clustered_heatmap_species_location.png"),
+  width = 11,
+  height = 9,
+  units = "in",
+  res = 300
+)
+pheatmap(
+  heatmap_matrix_scaled,
+  annotation_row = annotation_row,
+  clustering_distance_rows = "euclidean",
+  clustering_distance_cols = "euclidean",
+  clustering_method = "ward.D2",
+  main = "XRF elemental composition by species and skeletal location"
+)
+dev.off()
+```
+
+# Principal component analysis
+
+```{r pca}
+pca_matrix <- element_matrix_location
+pca_matrix[is.na(pca_matrix)] <- 0
+
+pca_matrix <- pca_matrix[
+  , vapply(pca_matrix, function(z) var(z, na.rm = TRUE) > 0, logical(1)),
+  drop = FALSE
+]
+
+if (ncol(pca_matrix) < 2) {
+  stop("Fewer than two variable elements remain for PCA.")
+}
+
+pca <- prcomp(
+  pca_matrix,
+  center = TRUE,
+  scale. = TRUE
+)
+
+scores <- as.data.frame(pca$x) %>%
+  bind_cols(metadata_location)
+
+summary(pca)
+```
+
+```{r pca-plot, fig.width=8, fig.height=7}
+p_pca <- ggplot(
+  scores,
+  aes(
+    x = PC1,
+    y = PC2,
+    colour = Location,
+    shape = Species
+  )
+) +
+  geom_point(size = 4, alpha = 0.9) +
+  theme_classic(base_size = 15) +
+  labs(
+    title = "Principal component analysis",
+    x = paste0(
+      "PC1 (",
+      round(summary(pca)$importance[2, 1] * 100, 1),
+      "%)"
+    ),
+    y = paste0(
+      "PC2 (",
+      round(summary(pca)$importance[2, 2] * 100, 1),
+      "%)"
+    ),
+    colour = "Skeletal location",
+    shape = "Species"
+  )
+
+p_pca
+```
+
+```{r save-pca}
+ggsave(
+  file.path(output_dir, "XRF_PCA_species_location.pdf"),
+  plot = p_pca,
+  width = 8,
+  height = 7
+)
+
+ggsave(
+  file.path(output_dir, "XRF_PCA_species_location.png"),
+  plot = p_pca,
+  width = 8,
+  height = 7,
+  dpi = 300
+)
+```
+
+# Multivariate analysis
+
+## Species effect
+
+```{r permanova-species}
+colony_species_wide <- colony_location %>%
+  group_by(Species, Colony, ColonyID, Element) %>%
+  summarise(
+    MeanNormWtPercent = mean(MeanNormWtPercent, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_wider(
+    names_from = Element,
+    values_from = MeanNormWtPercent,
+    values_fill = 0
+  )
+
+metadata_species <- colony_species_wide %>%
+  select(Species, Colony, ColonyID)
+
+species_matrix <- colony_species_wide %>%
+  select(-Species, -Colony, -ColonyID) %>%
+  as.data.frame()
+
+species_matrix <- species_matrix[
+  , vapply(species_matrix, function(z) var(z, na.rm = TRUE) > 0, logical(1)),
+  drop = FALSE
+]
+
+if (nrow(species_matrix) >= 4 && ncol(species_matrix) >= 2) {
+
+  species_dist <- vegdist(species_matrix, method = "bray")
+
+  permanova_species <- adonis2(
+    species_dist ~ Species,
+    data = metadata_species,
+    permutations = 999
+  )
+
+  permanova_species
+
+  write.csv(
+    as.data.frame(permanova_species),
+    file.path(output_dir, "PERMANOVA_species_effect.csv"),
+    row.names = TRUE
+  )
+
+  dispersion_species <- betadisper(
+    species_dist,
+    metadata_species$Species,
+    add = "lingoes"
+  )
+
+  species_dispersion_result <- permutest(
+    dispersion_species,
+    permutations = 999
+  )
+
+  species_dispersion_result
+
+} else {
+  warning("Insufficient colony-level data for the species PERMANOVA.")
+}
+```
+
+## Skeletal location and species-by-location interaction
+
+```{r permanova-location}
+location_dist <- vegdist(
+  element_matrix_location,
+  method = "bray"
+)
+
+permanova_location <- adonis2(
+  location_dist ~ Location + Species:Location,
+  data = metadata_location,
+  permutations = 999,
+  strata = metadata_location$ColonyID,
+  by = "margin"
+)
+
+permanova_location
+
+write.csv(
+  as.data.frame(permanova_location),
+  file.path(output_dir, "PERMANOVA_location_and_interaction.csv"),
+  row.names = TRUE
+)
+
+metadata_location$SpeciesLocation <- interaction(
+  metadata_location$Species,
+  metadata_location$Location,
+  drop = TRUE
+)
+
+dispersion_location <- betadisper(
+  location_dist,
+  metadata_location$SpeciesLocation,
+  add = "lingoes"
+)
+
+location_dispersion_result <- permutest(
+  dispersion_location,
+  permutations = 999
+)
+
+location_dispersion_result
+```
+
+# Planned-element mixed-effects models
+
+Calcium, silicon, chlorine, bromine, and iodine are tested using a mixed-effects model with Species, Location, and their interaction as fixed effects and Colony as a random intercept.
+
+```{r planned-element-models}
+planned_data <- colony_location %>%
+  filter(Element %in% planned_elements) %>%
+  mutate(Element = factor(Element, levels = planned_elements))
+
+mixed_model_anova_list <- list()
+species_pairwise_list <- list()
+location_pairwise_planned_list <- list()
+planned_diagnostics_list <- list()
+
+for (e in planned_elements) {
+
+  tmp <- planned_data %>%
+    filter(as.character(Element) == e) %>%
+    droplevels()
+
+  if (
+    nrow(tmp) >= 6 &&
+    n_distinct(tmp$Species) == 2 &&
+    n_distinct(tmp$Location) >= 2 &&
+    n_distinct(tmp$ColonyID) >= 2
+  ) {
+
+    model <- tryCatch(
+      lmer(
+        MeanNormWtPercent ~ Species * Location + (1 | ColonyID),
+        data = tmp,
+        REML = TRUE
+      ),
+      error = function(e) NULL
+    )
+
+    if (!is.null(model)) {
+
+      mixed_model_anova_list[[e]] <- tryCatch(
+        as.data.frame(anova(model, type = 3)) %>%
+          rownames_to_column("Term") %>%
+          mutate(Element = e, .before = 1),
+        error = function(e) tibble()
+      )
+
+      species_pairwise_list[[e]] <- tryCatch({
+        emm <- emmeans(model, ~ Species | Location)
+        as.data.frame(pairs(emm, adjust = "none")) %>%
+          mutate(Element = e, .before = 1)
+      }, error = function(e) tibble())
+
+      location_pairwise_planned_list[[e]] <- tryCatch({
+        emm <- emmeans(model, ~ Location | Species)
+        as.data.frame(pairs(emm, adjust = "tukey")) %>%
+          mutate(Element = e, .before = 1)
+      }, error = function(e) tibble())
+
+      planned_diagnostics_list[[e]] <- tibble(
+        Element = e,
+        Number_of_rows = nrow(tmp),
+        Number_of_colonies = n_distinct(tmp$ColonyID),
+        Singular_fit = isSingular(model, tol = 1e-4),
+        Residual_SD = sigma(model)
+      )
+    }
+  }
+}
+
+mixed_model_anova <- bind_rows(mixed_model_anova_list)
+species_pairwise_results <- bind_rows(species_pairwise_list)
+location_pairwise_planned_results <- bind_rows(location_pairwise_planned_list)
+planned_model_diagnostics <- bind_rows(planned_diagnostics_list)
+
+write.csv(
+  mixed_model_anova,
+  file.path(output_dir, "Mixed_models_ANOVA_planned_elements.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  species_pairwise_results,
+  file.path(output_dir, "Pairwise_species_within_location.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  location_pairwise_planned_results,
+  file.path(output_dir, "Pairwise_locations_within_species_planned_elements.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  planned_model_diagnostics,
+  file.path(output_dir, "Mixed_model_diagnostics_planned_elements.csv"),
+  row.names = FALSE
+)
+```
+
+# Planned-element plot with species comparisons
+
+The two species are compared within each location for the five planned elements. Only statistically significant species comparisons are marked.
+
+```{r planned-element-summary-and-annotations}
+planned_summary <- planned_data %>%
+  group_by(Species, Location, Element) %>%
+  summarise(
+    Mean = mean(MeanNormWtPercent, na.rm = TRUE),
+    SD = sd(MeanNormWtPercent, na.rm = TRUE),
+    N = n_distinct(ColonyID),
+    SE = SD / sqrt(N),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    SE = replace_na(SE, 0),
+    Element = factor(Element, levels = planned_elements),
+    Location = factor(Location, levels = location_order)
+  )
+
+if (nrow(species_pairwise_results) > 0) {
+
+  planned_significance <- species_pairwise_results %>%
+    transmute(
+      Element = as.character(Element),
+      Location = as.character(Location),
+      significance = case_when(
+        is.na(p.value)  ~ "",
+        p.value < 0.001 ~ "***",
+        p.value < 0.01  ~ "**",
+        p.value < 0.05  ~ "*",
+        TRUE            ~ ""
+      )
+    ) %>%
+    filter(significance != "")
+
+} else {
+
+  planned_significance <- tibble(
+    Element = character(),
+    Location = character(),
+    significance = character()
+  )
+}
+
+planned_positions <- planned_summary %>%
+  group_by(Element, Location) %>%
+  summarise(
+    panel_max = max(Mean + SE, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    y_position = if_else(panel_max > 0, panel_max * 1.18, 0.1)
+  )
+
+planned_annotations <- planned_significance %>%
+  inner_join(
+    planned_positions %>%
+      mutate(
+        Element = as.character(Element),
+        Location = as.character(Location)
+      ),
+    by = c("Element", "Location")
+  ) %>%
+  mutate(
+    Element = factor(Element, levels = planned_elements),
+    Location = factor(Location, levels = location_order)
+  )
+
+write.csv(
+  planned_annotations,
+  file.path(output_dir, "Planned_element_plot_significance_annotations.csv"),
+  row.names = FALSE
+)
+```
+
+```{r planned-element-plot, fig.width=13, fig.height=10}
+p_planned <- ggplot(
+  planned_summary,
+  aes(
+    x = Species,
+    y = Mean,
+    fill = Species
+  )
+) +
+  geom_col(
+    width = 0.65,
+    colour = "black"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = pmax(Mean - SE, 0),
+      ymax = Mean + SE
+    ),
+    width = 0.18
+  ) +
+  geom_text(
+    data = planned_annotations,
+    aes(
+      x = 1.5,
+      y = y_position,
+      label = significance
+    ),
+    inherit.aes = FALSE,
+    size = 6,
+    fontface = "bold"
+  ) +
+  facet_grid(
+    rows = vars(Location),
+    cols = vars(Element),
+    scales = "free_y",
+    drop = TRUE
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.22))
+  ) +
+  theme_classic(base_size = 13) +
+  labs(
+    x = NULL,
+    y = "Mean normalized wt. (%)",
+    fill = "Species"
+  ) +
+  theme(
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "top"
+  )
+
+p_planned
+```
+
+```{r save-planned-element-plot}
+ggsave(
+  file.path(output_dir, "Planned_elements_species_location_significance.pdf"),
+  plot = p_planned,
+  width = 13,
+  height = 10
+)
+
+ggsave(
+  file.path(output_dir, "Planned_elements_species_location_significance.png"),
+  plot = p_planned,
+  width = 13,
+  height = 10,
+  dpi = 300
+)
+```
+
+
+
+# Focused bromine and iodine analysis
+# Species and skeletal-location comparisons
+
+```{r}
+
+
+library(dplyr)
+library(ggplot2)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+library(purrr)
+library(tidyr)
+library(patchwork)
+
+# ============================================================
+# Prepare bromine and iodine data
+# ============================================================
+
+halogen_data <- colony_location %>%
+  mutate(
+    Species = factor(
+      as.character(Species),
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    ),
+
+    Location = factor(
+      as.character(Location),
+      levels = c(
+        "Inner",
+        "Spine",
+        "Outer"
+      )
+    ),
+
+    Element = as.character(Element),
+
+    ColonyID = interaction(
+      Species,
+      Colony,
+      drop = TRUE
+    )
+  ) %>%
+  filter(
+    Element %in% c("Bromine", "Iodine"),
+    !is.na(MeanNormWtPercent),
+    !is.na(Species),
+    !is.na(Location)
+  ) %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = c(
+        "Bromine",
+        "Iodine"
+      ),
+      labels = c(
+        "Bromine (Br)",
+        "Iodine (I)"
+      )
+    )
+  )
+
+if (nrow(halogen_data) == 0) {
+  stop("No bromine or iodine data were found in colony_location.")
+}
+```
+
+#plot
+
+```{r bromine-iodine-analysis, message=FALSE, warning=FALSE}
+
+library(dplyr)
+library(ggplot2)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+library(purrr)
+library(tidyr)
+library(patchwork)
+library(ggpubr)
+
+# ============================================================
+# Output folder
+# ============================================================
+
+output_folder <- paste0(
+  "/Users/talimass/Documents/Documents - MacBook Pro/",
+  "GitHub/Black-coral/output/XRF_species_location"
+)
+
+if (!dir.exists(output_folder)) {
+  dir.create(
+    output_folder,
+    recursive = TRUE
+  )
+}
+
+# ============================================================
+# 1. Prepare bromine and iodine data
+# ============================================================
+
+halogen_data <- colony_location %>%
+  mutate(
+    Species = factor(
+      as.character(Species),
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    ),
+
+    Location = factor(
+      as.character(Location),
+      levels = c(
+        "Inner",
+        "Spine",
+        "Outer"
+      )
+    ),
+
+    Element = as.character(Element),
+
+    ColonyID = interaction(
+      Species,
+      Colony,
+      drop = TRUE
+    )
+  ) %>%
+  filter(
+    Element %in% c("Bromine", "Iodine"),
+    !is.na(MeanNormWtPercent),
+    !is.na(Species),
+    !is.na(Location),
+    !is.na(ColonyID)
+  ) %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = c(
+        "Bromine",
+        "Iodine"
+      ),
+      labels = c(
+        "Bromine (Br)",
+        "Iodine (I)"
+      )
+    )
+  )
+
+if (nrow(halogen_data) == 0) {
+  stop(
+    "No bromine or iodine data were found in colony_location."
+  )
+}
+
+print(
+  table(
+    halogen_data$Element,
+    halogen_data$Species,
+    halogen_data$Location
+  )
+)
+
+# ============================================================
+# 2. Fit one mixed-effects model for each element
+# ============================================================
+
+halogen_models <- halogen_data %>%
+  group_by(Element) %>%
+  group_split() %>%
+  set_names(
+    map_chr(
+      .,
+      ~ as.character(unique(.x$Element))
+    )
+  ) %>%
+  map(function(dat) {
+
+    lmer(
+      MeanNormWtPercent ~ Species * Location +
+        (1 | ColonyID),
+      data = dat,
+      REML = TRUE
+    )
+  })
+
+# ============================================================
+# 3. Save mixed-model ANOVA results
+# ============================================================
+
+halogen_anova <- imap_dfr(
+  halogen_models,
+  function(model, element_name) {
+
+    as.data.frame(anova(model)) %>%
+      tibble::rownames_to_column("Term") %>%
+      mutate(
+        Element = element_name,
+        .before = 1
+      )
+  }
+)
+
+write.csv(
+  halogen_anova,
+  file.path(
+    output_folder,
+    "Bromine_iodine_mixed_model_ANOVA.csv"
+  ),
+  row.names = FALSE
+)
+
+# ============================================================
+# 4. Species comparisons within each skeletal location
+# ============================================================
+
+halogen_species_comparisons <- imap_dfr(
+  halogen_models,
+  function(model, element_name) {
+
+    emmeans_result <- emmeans(
+      model,
+      ~ Species | Location
+    )
+
+    as.data.frame(
+      pairs(
+        emmeans_result,
+        adjust = "tukey"
+      )
+    ) %>%
+      mutate(
+        Element = element_name,
+        .before = 1
+      )
+  }
+) %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = c(
+        "Bromine (Br)",
+        "Iodine (I)"
+      )
+    ),
+
+    Location = factor(
+      Location,
+      levels = c(
+        "Inner",
+        "Spine",
+        "Outer"
+      )
+    ),
+
+    significance = case_when(
+      is.na(p.value)  ~ "",
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*",
+      TRUE            ~ ""
+    ),
+
+    group1 = "Antipathes grandis",
+    group2 = "Stichopathes sp"
+  )
+
+write.csv(
+  halogen_species_comparisons,
+  file.path(
+    output_folder,
+    "Bromine_iodine_species_within_location.csv"
+  ),
+  row.names = FALSE
+)
+
+# Maximum values used to position brackets
+species_panel_positions <- halogen_data %>%
+  group_by(
+    Element,
+    Location
+  ) %>%
+  summarise(
+    panel_max = max(
+      MeanNormWtPercent,
+      na.rm = TRUE
+    ),
+    panel_min = min(
+      MeanNormWtPercent,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    panel_range = pmax(
+      panel_max - panel_min,
+      panel_max * 0.10,
+      1
+    ),
+    y.position = panel_max +
+      0.18 * panel_range
+  )
+
+species_brackets <- halogen_species_comparisons %>%
+  filter(
+    significance != ""
+  ) %>%
+  select(
+    Element,
+    Location,
+    group1,
+    group2,
+    significance,
+    p.value
+  ) %>%
+  left_join(
+    species_panel_positions,
+    by = c(
+      "Element",
+      "Location"
+    )
+  )
+
+# ============================================================
+# 5. Species-comparison figure
+# ============================================================
+
+halogen_species_plot <- ggplot(
+  halogen_data,
+  aes(
+    x = Species,
+    y = MeanNormWtPercent,
+    fill = Species
+  )
+) +
+  geom_boxplot(
+    width = 0.62,
+    outlier.shape = NA,
+    alpha = 0.75
+  ) +
+  geom_jitter(
+    width = 0.08,
+    height = 0,
+    size = 2,
+    alpha = 0.75
+  ) +
+  ggpubr::stat_pvalue_manual(
+    species_brackets,
+    label = "significance",
+    xmin = "group1",
+    xmax = "group2",
+    y.position = "y.position",
+    tip.length = 0.015,
+    bracket.size = 0.5,
+    size = 5,
+    hide.ns = TRUE,
+    inherit.aes = FALSE
+  ) +
+  facet_grid(
+    Location ~ Element,
+    scales = "free_y"
+  ) +
+  labs(
+    title = "Species differences in bromine and iodine",
+    x = NULL,
+    y = "Mean normalized wt. (%)",
+    fill = "Species"
+  ) +
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0.05, 0.30)
+    )
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5,
+      size = 15
+    ),
+    axis.text.x = element_text(
+      angle = 35,
+      hjust = 1
+    ),
+    strip.text = element_text(
+      face = "bold"
+    ),
+    legend.position = "top"
+  )
+
+# ============================================================
+# 6. Location comparisons within each species
+# ============================================================
+
+halogen_location_comparisons <- imap_dfr(
+  halogen_models,
+  function(model, element_name) {
+
+    emmeans_result <- emmeans(
+      model,
+      ~ Location | Species
+    )
+
+    as.data.frame(
+      pairs(
+        emmeans_result,
+        adjust = "tukey"
+      )
+    ) %>%
+      mutate(
+        Element = element_name,
+        .before = 1
+      )
+  }
+) %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = c(
+        "Bromine (Br)",
+        "Iodine (I)"
+      )
+    ),
+
+    Species = factor(
+      Species,
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    ),
+
+    contrast = as.character(contrast),
+
+    significance = case_when(
+      is.na(p.value)  ~ "",
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*",
+      TRUE            ~ ""
+    ),
+
+    group1 = case_when(
+      contrast == "Inner - Spine" ~ "Inner",
+      contrast == "Inner - Outer" ~ "Inner",
+      contrast == "Spine - Outer" ~ "Spine",
+      contrast == "Spine - Inner" ~ "Spine",
+      contrast == "Outer - Inner" ~ "Outer",
+      contrast == "Outer - Spine" ~ "Outer",
+      TRUE                        ~ NA_character_
+    ),
+
+    group2 = case_when(
+      contrast == "Inner - Spine" ~ "Spine",
+      contrast == "Inner - Outer" ~ "Outer",
+      contrast == "Spine - Outer" ~ "Outer",
+      contrast == "Spine - Inner" ~ "Inner",
+      contrast == "Outer - Inner" ~ "Inner",
+      contrast == "Outer - Spine" ~ "Spine",
+      TRUE                        ~ NA_character_
+    )
+  )
+
+write.csv(
+  halogen_location_comparisons,
+  file.path(
+    output_folder,
+    "Bromine_iodine_locations_within_species.csv"
+  ),
+  row.names = FALSE
+)
+
+# Calculate the maximum value in each species × element panel
+location_panel_positions <- halogen_data %>%
+  group_by(
+    Element,
+    Species
+  ) %>%
+  summarise(
+    panel_max = max(
+      MeanNormWtPercent,
+      na.rm = TRUE
+    ),
+    panel_min = min(
+      MeanNormWtPercent,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    panel_range = pmax(
+      panel_max - panel_min,
+      panel_max * 0.10,
+      1
+    )
+  )
+
+# Keep all significant comparisons and assign separate bracket heights
+location_brackets <- halogen_location_comparisons %>%
+  filter(
+    significance != "",
+    !is.na(group1),
+    !is.na(group2)
+  ) %>%
+  group_by(
+    Element,
+    Species
+  ) %>%
+  arrange(
+    p.value,
+    .by_group = TRUE
+  ) %>%
+  mutate(
+    comparison_number = row_number()
+  ) %>%
+  ungroup() %>%
+  left_join(
+    location_panel_positions,
+    by = c(
+      "Element",
+      "Species"
+    )
+  ) %>%
+  mutate(
+    y.position = panel_max +
+      panel_range *
+      (
+        0.18 +
+          0.18 * (comparison_number - 1)
+      )
+  )
+
+# ============================================================
+# 7. Location-comparison figure
+# ============================================================
+
+halogen_location_plot <- ggplot(
+  halogen_data,
+  aes(
+    x = Location,
+    y = MeanNormWtPercent,
+    fill = Location
+  )
+) +
+  geom_boxplot(
+    width = 0.62,
+    outlier.shape = NA,
+    alpha = 0.75
+  ) +
+  geom_jitter(
+    width = 0.08,
+    height = 0,
+    size = 2,
+    alpha = 0.75
+  ) +
+  ggpubr::stat_pvalue_manual(
+    location_brackets,
+    label = "significance",
+    xmin = "group1",
+    xmax = "group2",
+    y.position = "y.position",
+    tip.length = 0.015,
+    bracket.size = 0.5,
+    size = 5,
+    hide.ns = TRUE,
+    inherit.aes = FALSE
+  ) +
+  facet_grid(
+    Species ~ Element,
+    scales = "free_y"
+  ) +
+  labs(
+    title = "Spatial distribution of bromine and iodine",
+    x = "Skeletal location",
+    y = "Mean normalized wt. (%)",
+    fill = "Location"
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Inner" = "Inner",
+      "Spine" = "Spine",
+      "Outer" = "Outer"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0.05, 0.35)
+    )
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5,
+      size = 15
+    ),
+    axis.text.x = element_text(
+      angle = 25,
+      hjust = 1
+    ),
+    strip.text = element_text(
+      face = "bold"
+    ),
+    legend.position = "top"
+  )
+
+# ============================================================
+# Display the two plots separately
+# ============================================================
+
+halogen_species_plot
+halogen_location_plot
+
+     
+```
+#save
+
+```{r}
+
+
+# ============================================================
+# Save species-comparison plot
+# ============================================================
+
+ggsave(
+  filename = file.path(
+    output_folder,
+    "Bromine_iodine_species_comparisons.png"
+  ),
+  plot = halogen_species_plot,
+  width = 13,
+  height = 8,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(
+    output_folder,
+    "Bromine_iodine_species_comparisons.pdf"
+  ),
+  plot = halogen_species_plot,
+  width = 13,
+  height = 8
+)
+
+# ============================================================
+# Save location-comparison plot
+# ============================================================
+
+ggsave(
+  filename = file.path(
+    output_folder,
+    "Bromine_iodine_location_comparisons.png"
+  ),
+  plot = halogen_location_plot,
+  width = 13,
+  height = 8,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(
+    output_folder,
+    "Bromine_iodine_location_comparisons.pdf"
+  ),
+  plot = halogen_location_plot,
+  width = 13,
+  height = 8
+)
+
+cat(
+  "\nBromine and iodine plots were saved separately to:\n",
+  output_folder,
+  "\n"
+)
+```       
+```
+
+
+
+# Completion message
+
+```{r completion-message}
+cat("\n========================================\n")
+cat("Analysis completed.\n")
+cat("All output files were saved to:\n")
+cat(output_dir, "\n")
+cat("========================================\n")
+```
+
+# Session information
+
+```{r session-info}
+sessionInfo()
+```
