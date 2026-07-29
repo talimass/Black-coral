@@ -140,7 +140,62 @@ ggsave(
 )
 ```
 
-# Heatmap
+# mean normalized abundance is below 5% in both species
+
+```{r}
+# Keep only elements with at least one species having a mean >= 5%
+xrf_summary_plot <- xrf_summary %>%
+  group_by(Element) %>%
+  filter(max(Mean, na.rm = TRUE) >= 5) %>%
+  ungroup()
+
+p_bar <- ggplot(
+  xrf_summary_plot,
+  aes(
+    x = Element,
+    y = Mean,
+    fill = Species
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    color = "black",
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = Mean - SE,
+      ymax = Mean + SE
+    ),
+    position = position_dodge(width = 0.8),
+    width = 0.25
+  ) +
+  theme_classic(base_size = 14) +
+  labs(
+    x = "Element",
+    y = "Mean normalized wt. (%)",
+    fill = "Species"
+  ) +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+ggsave(
+  filename = file.path(
+    output_dir,
+    "XRF_mean_norm_wt_percent_barplot_Filtered.png"
+  ),
+  plot = p_bar,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+
+```
+
+# heat map
 
 ```{r heatmap, fig.width=10, fig.height=7}
 p_heatmap <- ggplot(xrf,
@@ -358,7 +413,8 @@ planned_elements <- c(
   "Silicon",
   "Chlorine",
   "Bromine",
-  "Iodine"
+  "Iodine",
+  "Oxygen"
 )
 
 # Keep only elements present in the dataset
@@ -452,18 +508,95 @@ summary_stats <- xrf %>%
 
 summary_stats
 ```
-
+#mean normalized abundance is below 5% in both species with stat
 
 ```{r}
-annotation_positions <- summary_stats %>%
+# ============================================================
+# Bar plot of elements with mean abundance >= 5%
+# in at least one species
+# ============================================================
+
+library(dplyr)
+library(ggplot2)
+
+# ------------------------------------------------------------
+# 1. Keep only elements with mean abundance >= 5%
+# in at least one species
+# ------------------------------------------------------------
+
+summary_stats_plot <- summary_stats %>%
+  group_by(Element) %>%
+  filter(
+    max(mean, na.rm = TRUE) >= 5
+  ) %>%
+  ungroup()
+
+# Keep only statistical results for elements retained in the plot
+planned_stats_plot <- planned_stats %>%
+  filter(
+    Element %in% unique(summary_stats_plot$Element)
+  )
+
+# ------------------------------------------------------------
+# 2. Define the plotting order
+# ------------------------------------------------------------
+
+element_order <- c(
+  "Oxygen",
+  "Silicon",
+  "Sulfur",
+  "Chlorine",
+  "Calcium",
+  "Bromine",
+  "Iodine"
+)
+
+summary_stats_plot <- summary_stats_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  ) %>%
+  filter(
+    !is.na(Element)
+  )
+
+planned_stats_plot <- planned_stats_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  ) %>%
+  filter(
+    !is.na(Element)
+  )
+
+# ------------------------------------------------------------
+# 3. Calculate annotation positions
+# ------------------------------------------------------------
+
+annotation_positions <- summary_stats_plot %>%
   group_by(Element) %>%
   summarise(
-    y_position = max(mean + se, na.rm = TRUE) * 1.15,
+    y_position = max(
+      mean + se,
+      na.rm = TRUE
+    ) * 1.15,
     .groups = "drop"
   )
 
-planned_annotations <- planned_stats %>%
-  filter(significance != "ns") %>%
+# ------------------------------------------------------------
+# 4. Prepare significant annotations
+# ------------------------------------------------------------
+
+planned_annotations <- planned_stats_plot %>%
+  filter(
+    !is.na(significance),
+    significance != "",
+    significance != "ns"
+  ) %>%
   select(
     Element,
     p.value,
@@ -474,37 +607,12 @@ planned_annotations <- planned_stats %>%
     by = "Element"
   )
 
-element_order <- c(
-  "Oxygen",
-  "Magnesium",
-  "Silicon",
-  "Phosphorus",
-  "Sulfur",
-  "Chlorine",
-  "Calcium",
-  "Bromine",
-  "Strontium",
-  "Iodine"
-)
-
-summary_stats <- summary_stats %>%
-  mutate(
-    Element = factor(
-      Element,
-      levels = element_order
-    )
-  )
-
-planned_annotations <- planned_annotations %>%
-  mutate(
-    Element = factor(
-      Element,
-      levels = element_order
-    )
-  )
+# ------------------------------------------------------------
+# 5. Create the bar plot
+# ------------------------------------------------------------
 
 p_bar <- ggplot(
-  summary_stats,
+  summary_stats_plot,
   aes(
     x = Element,
     y = mean,
@@ -518,11 +626,12 @@ p_bar <- ggplot(
   ) +
   geom_errorbar(
     aes(
-      ymin = mean - se,
+      ymin = pmax(mean - se, 0),
       ymax = mean + se
     ),
     position = position_dodge(width = 0.8),
-    width = 0.18
+    width = 0.18,
+    linewidth = 0.5
   ) +
   geom_text(
     data = planned_annotations,
@@ -532,19 +641,29 @@ p_bar <- ggplot(
       label = significance
     ),
     inherit.aes = FALSE,
-    size = 5
+    size = 5,
+    fontface = "bold",
+    vjust = 0
   ) +
   labs(
     x = "Element",
     y = "Mean normalized wt. (%)",
     fill = "Species"
   ) +
-  theme_classic() +
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0, 0.15)
+    )
+  ) +
+  theme_classic(
+    base_size = 14
+  ) +
   theme(
     axis.text.x = element_text(
       angle = 45,
       hjust = 1
-    )
+    ),
+    legend.position = "right"
   )
 
 p_bar

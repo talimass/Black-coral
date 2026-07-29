@@ -4,12 +4,19 @@
 # ============================================================
 
 # Install packages once if needed:
-# install.packages(c("tidyverse", "readr", "car", "rstatix"))
+# install.packages(c(
+#   "tidyverse",
+#   "readr",
+#   "car",
+#   "rstatix",
+#   "ggpubr"
+# ))
 
 library(tidyverse)
 library(readr)
 library(car)
 library(rstatix)
+library(ggpubr)
 
 # ============================================================
 # 1. Input and output paths
@@ -41,7 +48,7 @@ cat(
 )
 
 # ============================================================
-# 2. Import and clean the data
+# 2. Import and clean data
 # ============================================================
 
 dat <- read_csv(
@@ -60,9 +67,9 @@ dat <- read_csv(
       str_squish(),
     
     Coral = case_when(
-      Coral == "Anti" ~ "Antipathes grandis",
+      Coral == "Anti"  ~ "Antipathes grandis",
       Coral == "Stico" ~ "Stichopathes sp",
-      TRUE ~ Coral
+      TRUE             ~ Coral
     ),
     
     Location = as.character(Location) %>%
@@ -70,12 +77,12 @@ dat <- read_csv(
       str_to_lower() %>%
       str_squish(),
     
-    # Standardize location names
+    # Rename locations to match the XRF dataset
     Location = case_when(
       Location %in% c("middle", "inner") ~ "Inner",
-      Location %in% c("spin", "spine") ~ "Spine",
-      Location %in% c("top", "outer") ~ "Outer",
-      TRUE ~ Location
+      Location %in% c("spin", "spine")   ~ "Spine",
+      Location %in% c("top", "outer")    ~ "Outer",
+      TRUE                               ~ Location
     ),
     
     Hardness = as.numeric(Hardness),
@@ -103,7 +110,13 @@ dat <- read_csv(
     !is.na(Hardness)
   )
 
-# Confirm the cleaned data
+if (nrow(dat) == 0) {
+  stop(
+    "No observations remain after cleaning. ",
+    "Check the coral and location names in the input file."
+  )
+}
+
 cat("Number of observations:", nrow(dat), "\n\n")
 
 print(
@@ -114,7 +127,6 @@ print(
   )
 )
 
-# Save the cleaned dataset
 write_csv(
   dat,
   file.path(
@@ -123,13 +135,10 @@ write_csv(
   )
 )
 
-
-
 # ============================================================
-# 5. Assumption checks
+# 3. Assumption checks
 # ============================================================
 
-# Shapiro-Wilk normality test within each species
 shapiro_by_coral <- dat %>%
   group_by(Coral) %>%
   shapiro_test(Hardness)
@@ -145,7 +154,6 @@ write_csv(
   )
 )
 
-# Shapiro-Wilk normality test within each species and location
 shapiro_by_location <- dat %>%
   group_by(
     Coral,
@@ -165,7 +173,6 @@ write_csv(
   )
 )
 
-# Homogeneity of variance between species
 levene_between_coral <- car::leveneTest(
   Hardness ~ Coral,
   data = dat
@@ -183,7 +190,6 @@ write.csv(
   row.names = FALSE
 )
 
-# Homogeneity of variance across species × location groups
 levene_species_location <- car::leveneTest(
   Hardness ~ interaction(Coral, Location),
   data = dat
@@ -202,33 +208,30 @@ write.csv(
 )
 
 # ============================================================
-# 6. Overall comparison between species
+# 4. Overall comparison between species
 # ============================================================
 
-# Kruskal-Wallis test
 kw_between <- dat %>%
   kruskal_test(
     Hardness ~ Coral
   )
 
-cat("\nKruskal-Wallis comparison between species:\n")
-print(kw_between)
-
-# Effect size
 kw_between_eff <- dat %>%
   kruskal_effsize(
     Hardness ~ Coral
   )
 
-cat("\nKruskal-Wallis effect size:\n")
-print(kw_between_eff)
-
-# Dunn pairwise comparison with Holm correction
 dunn_between <- dat %>%
   dunn_test(
     Hardness ~ Coral,
     p.adjust.method = "holm"
   )
+
+cat("\nKruskal-Wallis comparison between species:\n")
+print(kw_between)
+
+cat("\nKruskal-Wallis effect size:\n")
+print(kw_between_eff)
 
 cat("\nDunn comparison between species:\n")
 print(dunn_between)
@@ -258,78 +261,7 @@ write_csv(
 )
 
 # ============================================================
-# Prepare statistical annotations
-# ============================================================
-
-# Convert adjusted P-values to significance symbols
-significance_symbol <- function(p) {
-  case_when(
-    is.na(p)  ~ "",
-    p < 0.001 ~ "***",
-    p < 0.01  ~ "**",
-    p < 0.05  ~ "*",
-    TRUE      ~ ""
-  )
-}
-
-# ------------------------------------------------------------
-# A. Species comparison
-# ------------------------------------------------------------
-
-dunn_between_sig <- dunn_between %>%
-  mutate(
-    significance = significance_symbol(p.adj)
-  ) %>%
-  filter(significance != "") %>%
-  mutate(
-    y.position = max(dat$Hardness, na.rm = TRUE) +
-      0.08 * diff(range(dat$Hardness, na.rm = TRUE))
-  )
-
-# ------------------------------------------------------------
-# B. Location comparisons within each species
-# ------------------------------------------------------------
-
-location_panel_positions <- dat %>%
-  group_by(Coral) %>%
-  summarise(
-    panel_max = max(Hardness, na.rm = TRUE),
-    panel_min = min(Hardness, na.rm = TRUE),
-    panel_range = panel_max - panel_min,
-    .groups = "drop"
-  )
-
-dunn_within_sig <- dunn_within %>%
-  mutate(
-    significance = significance_symbol(p.adj)
-  ) %>%
-  filter(significance != "") %>%
-  group_by(Coral) %>%
-  arrange(p.adj, .by_group = TRUE) %>%
-  mutate(
-    comparison_number = row_number()
-  ) %>%
-  ungroup() %>%
-  left_join(
-    location_panel_positions,
-    by = "Coral"
-  ) %>%
-  mutate(
-    panel_range = pmax(panel_range, 1),
-    y.position = panel_max +
-      panel_range *
-      (
-        0.10 +
-          0.14 * (comparison_number - 1)
-      )
-  )
-
-print(dunn_between_sig)
-print(dunn_within_sig)
-
-
-# ============================================================
-# 7. Comparisons among locations within each species
+# 5. Comparisons among locations within each species
 # ============================================================
 
 valid_dat <- dat %>%
@@ -339,7 +271,6 @@ valid_dat <- dat %>%
   ) %>%
   ungroup()
 
-# Kruskal-Wallis test within each species
 kw_within <- valid_dat %>%
   group_by(Coral) %>%
   kruskal_test(
@@ -347,10 +278,6 @@ kw_within <- valid_dat %>%
   ) %>%
   ungroup()
 
-cat("\nKruskal-Wallis tests among locations within species:\n")
-print(kw_within)
-
-# Effect size within each species
 eff_within <- valid_dat %>%
   group_by(Coral) %>%
   kruskal_effsize(
@@ -358,10 +285,6 @@ eff_within <- valid_dat %>%
   ) %>%
   ungroup()
 
-cat("\nLocation effect sizes within species:\n")
-print(eff_within)
-
-# Dunn post hoc tests within each species
 dunn_within <- valid_dat %>%
   group_by(Coral) %>%
   dunn_test(
@@ -369,6 +292,12 @@ dunn_within <- valid_dat %>%
     p.adjust.method = "holm"
   ) %>%
   ungroup()
+
+cat("\nKruskal-Wallis tests among locations within species:\n")
+print(kw_within)
+
+cat("\nLocation effect sizes within species:\n")
+print(eff_within)
 
 cat("\nDunn location comparisons within species:\n")
 print(dunn_within)
@@ -436,10 +365,111 @@ dunn_within %>%
   })
 
 # ============================================================
-# 8. Descriptive statistics
+# 6. Prepare statistical annotations
 # ============================================================
 
-# Summary by species
+significance_symbol <- function(p) {
+  
+  case_when(
+    is.na(p)  ~ "",
+    p < 0.001 ~ "***",
+    p < 0.01  ~ "**",
+    p < 0.05  ~ "*",
+    TRUE      ~ ""
+  )
+}
+
+# ------------------------------------------------------------
+# A. Species comparison annotation
+# ------------------------------------------------------------
+
+hardness_range <- diff(
+  range(
+    dat$Hardness,
+    na.rm = TRUE
+  )
+)
+
+if (!is.finite(hardness_range) || hardness_range == 0) {
+  hardness_range <- 1
+}
+
+dunn_between_sig <- dunn_between %>%
+  mutate(
+    significance = significance_symbol(p.adj),
+    y.position = max(
+      dat$Hardness,
+      na.rm = TRUE
+    ) + 0.10 * hardness_range
+  ) %>%
+  filter(
+    significance != ""
+  )
+
+# ------------------------------------------------------------
+# B. Location comparison annotations
+# ------------------------------------------------------------
+
+location_panel_positions <- dat %>%
+  group_by(Coral) %>%
+  summarise(
+    panel_max = max(
+      Hardness,
+      na.rm = TRUE
+    ),
+    panel_min = min(
+      Hardness,
+      na.rm = TRUE
+    ),
+    panel_range = panel_max - panel_min,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    panel_range = pmax(
+      panel_range,
+      1
+    )
+  )
+
+dunn_within_sig <- dunn_within %>%
+  mutate(
+    significance = significance_symbol(p.adj)
+  ) %>%
+  filter(
+    significance != ""
+  ) %>%
+  group_by(Coral) %>%
+  arrange(
+    p.adj,
+    .by_group = TRUE
+  ) %>%
+  mutate(
+    comparison_number = row_number()
+  ) %>%
+  ungroup() %>%
+  left_join(
+    location_panel_positions,
+    by = "Coral"
+  ) %>%
+  mutate(
+    y.position = panel_max +
+      panel_range *
+      (
+        0.12 +
+          0.16 * (comparison_number - 1)
+      )
+  )
+
+cat("\nSignificant comparison between species:\n")
+print(dunn_between_sig)
+
+cat("\nSignificant location comparisons within species:\n")
+print(dunn_within_sig)
+
+# ============================================================
+# 7. Descriptive statistics
+# ============================================================
+
 summary_between <- dat %>%
   group_by(Coral) %>%
   summarise(
@@ -469,18 +499,6 @@ summary_between <- dat %>%
     .groups = "drop"
   )
 
-cat("\nSummary by species:\n")
-print(summary_between)
-
-write_csv(
-  summary_between,
-  file.path(
-    out_dir,
-    "Summary_by_Coral.csv"
-  )
-)
-
-# Summary by species and skeletal location
 summary_within <- dat %>%
   group_by(
     Coral,
@@ -513,8 +531,19 @@ summary_within <- dat %>%
     .groups = "drop"
   )
 
+cat("\nSummary by species:\n")
+print(summary_between)
+
 cat("\nSummary by species and skeletal location:\n")
 print(summary_within)
+
+write_csv(
+  summary_between,
+  file.path(
+    out_dir,
+    "Summary_by_Coral.csv"
+  )
+)
 
 write_csv(
   summary_within,
@@ -524,9 +553,8 @@ write_csv(
   )
 )
 
-
 # ============================================================
-# Plot A: Overall hardness comparison between species
+# 8. Plot A: Overall hardness comparison between species
 # ============================================================
 
 p1 <- ggplot(
@@ -553,7 +581,6 @@ p1 <- ggplot(
     size = 1.8,
     alpha = 0.65
   ) +
-  
   ggpubr::stat_pvalue_manual(
     dunn_between_sig,
     label = "significance",
@@ -563,24 +590,21 @@ p1 <- ggplot(
     tip.length = 0.015,
     bracket.size = 0.5,
     size = 6,
+    hide.ns = TRUE,
     inherit.aes = FALSE
   ) +
-  
   scale_y_continuous(
     expand = expansion(
-      mult = c(0.05, 0.18)
+      mult = c(0.05, 0.20)
     )
   ) +
-  
   labs(
     x = NULL,
     y = "Hardness HV 0.1"
   ) +
-  
   theme_classic(
     base_size = 12
   ) +
-  
   theme(
     legend.position = "none",
     
@@ -622,7 +646,7 @@ ggsave(
 )
 
 # ============================================================
-# Plot B: Hardness by skeletal location within each species
+# 9. Plot B: Hardness by location within each species
 # ============================================================
 
 p2 <- ggplot(
@@ -649,7 +673,6 @@ p2 <- ggplot(
     size = 1.8,
     alpha = 0.65
   ) +
-  
   ggpubr::stat_pvalue_manual(
     dunn_within_sig,
     label = "significance",
@@ -659,16 +682,15 @@ p2 <- ggplot(
     tip.length = 0.015,
     bracket.size = 0.5,
     size = 5.5,
+    hide.ns = TRUE,
     inherit.aes = FALSE
   ) +
-  
   facet_wrap(
     ~ Coral,
     ncol = 2,
     strip.position = "bottom",
     scales = "free_y"
   ) +
-  
   scale_fill_manual(
     values = c(
       "Inner" = "#ff7f0e",
@@ -681,7 +703,6 @@ p2 <- ggplot(
       "Outer"
     )
   ) +
-  
   scale_x_discrete(
     labels = c(
       "Inner" = "Inner",
@@ -689,23 +710,19 @@ p2 <- ggplot(
       "Outer" = "Outer"
     )
   ) +
-  
   scale_y_continuous(
     expand = expansion(
-      mult = c(0.05, 0.25)
+      mult = c(0.05, 0.30)
     )
   ) +
-  
   labs(
     x = NULL,
     y = "Hardness HV 0.1",
     fill = "Skeletal location"
   ) +
-  
   theme_classic(
     base_size = 12
   ) +
-  
   theme(
     strip.background = element_blank(),
     
@@ -761,8 +778,9 @@ ggsave(
   width = 10,
   height = 6.5
 )
+
 # ============================================================
-# 9. Completion message
+# 10. Completion message
 # ============================================================
 
 cat(

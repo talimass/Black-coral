@@ -492,8 +492,87 @@ write.csv(
 ```
 
 ```{r composition-barplot, fig.width=14, fig.height=10}
+# ============================================================
+# Keep only elements with mean abundance >= 5%
+# in at least one Species × Location group
+# ============================================================
+
+xrf_summary_plot <- xrf_summary %>%
+  group_by(Element) %>%
+  filter(max(Mean, na.rm = TRUE) >= 5) %>%
+  ungroup()
+
+composition_annotations_plot <- composition_annotations %>%
+  filter(
+    Element %in% unique(xrf_summary_plot$Element)
+  )
+
+# Keep only the remaining element order
+element_order <- c(
+  "Oxygen",
+  "Silicon",
+  "Sulfur",
+  "Chlorine",
+  "Calcium",
+  "Bromine",
+  "Iodine"
+)
+
+xrf_summary_plot <- xrf_summary_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
+
+composition_annotations_plot <- composition_annotations_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
+
+
+
+# ============================================================
+# Prepare facet labels with italicized species names
+# ============================================================
+
+species_labels <- c(
+  "Antipathes grandis" = "italic('Antipathes grandis')",
+  "Stichopathes sp" = "italic('Stichopathes')~'sp.'"
+)
+
+xrf_summary_plot <- xrf_summary_plot %>%
+  mutate(
+    Species = factor(
+      as.character(Species),
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    )
+  )
+
+composition_annotations_plot <- composition_annotations_plot %>%
+  mutate(
+    Species = factor(
+      as.character(Species),
+      levels = c(
+        "Antipathes grandis",
+        "Stichopathes sp"
+      )
+    )
+  )
+
+# ============================================================
+# Average elemental-composition plot
+# ============================================================
+
 average_composition_plot <- ggplot(
-  xrf_summary,
+  xrf_summary_plot,
   aes(
     x = Element,
     y = Mean,
@@ -515,7 +594,7 @@ average_composition_plot <- ggplot(
     linewidth = 0.5
   ) +
   geom_text(
-    data = composition_annotations,
+    data = composition_annotations_plot,
     aes(
       x = Element,
       y = y_position,
@@ -530,26 +609,52 @@ average_composition_plot <- ggplot(
     ~ Species,
     ncol = 1,
     scales = "free_y",
-    drop = TRUE
+    drop = TRUE,
+    labeller = labeller(
+      Species = as_labeller(
+        species_labels,
+        label_parsed
+      )
+    )
   ) +
   labs(
-    title = "Average elemental composition",
     x = "Element",
     y = "Mean normalized wt. (%)",
     fill = "Location"
   ) +
   scale_y_continuous(
-    expand = expansion(mult = c(0, 0.18))
+    expand = expansion(
+      mult = c(0, 0.18)
+    )
   ) +
   theme_classic() +
   theme(
-    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),
-    axis.title = element_text(size = 13),
-    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
-    axis.text.y = element_text(size = 10),
-    strip.text = element_text(size = 12, face = "bold"),
-    legend.title = element_text(size = 11),
-    legend.text = element_text(size = 10)
+    plot.title = element_text(
+      size = 16,
+      face = "bold",
+      hjust = 0.5
+    ),
+    axis.title = element_text(
+      size = 13
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      size = 10
+    ),
+    axis.text.y = element_text(
+      size = 10
+    ),
+    strip.text = element_text(
+      size = 12
+    ),
+    legend.position = "right",
+    legend.title = element_text(
+      size = 11
+    ),
+    legend.text = element_text(
+      size = 10
+    )
   )
 
 average_composition_plot
@@ -705,7 +810,7 @@ p_pca <- ggplot(
   geom_point(size = 4, alpha = 0.9) +
   theme_classic(base_size = 15) +
   labs(
-    title = "Principal component analysis",
+    #title = "Principal component analysis",
     x = paste0(
       "PC1 (",
       round(summary(pca)$importance[2, 1] * 100, 1),
@@ -1024,8 +1129,51 @@ write.csv(
 ```
 
 ```{r planned-element-plot, fig.width=13, fig.height=10}
+# ============================================================
+# Keep only elements with mean abundance >= 5%
+# in at least one Species × Location combination
+# ============================================================
+
+planned_summary_plot <- planned_summary %>%
+  group_by(Element) %>%
+  filter(
+    max(Mean, na.rm = TRUE) >= 5
+  ) %>%
+  ungroup()
+
+planned_annotations_plot <- planned_annotations %>%
+  filter(
+    Element %in% unique(planned_summary_plot$Element)
+  )
+
+# Plot order
+element_order <- c(
+  "Oxygen",
+  "Silicon",
+  "Sulfur",
+  "Chlorine",
+  "Calcium",
+  "Bromine",
+  "Iodine"
+)
+
+planned_summary_plot <- planned_summary_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
+
+planned_annotations_plot <- planned_annotations_plot %>%
+  mutate(
+    Element = factor(
+      Element,
+      levels = element_order
+    )
+  )
 p_planned <- ggplot(
-  planned_summary,
+  planned_summary_plot,
   aes(
     x = Species,
     y = Mean,
@@ -1044,7 +1192,7 @@ p_planned <- ggplot(
     width = 0.18
   ) +
   geom_text(
-    data = planned_annotations,
+    data = planned_annotations_plot,
     aes(
       x = 1.5,
       y = y_position,
@@ -1061,20 +1209,30 @@ p_planned <- ggplot(
     drop = TRUE
   ) +
   scale_y_continuous(
-    expand = expansion(mult = c(0, 0.22))
+    expand = expansion(
+      mult = c(0, 0.22)
+    )
   ) +
-  theme_classic(base_size = 13) +
+  theme_classic(
+    base_size = 13
+  ) +
   labs(
     x = NULL,
     y = "Mean normalized wt. (%)",
     fill = "Species"
   ) +
   theme(
-    strip.text = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "top"
+    strip.text = element_text(
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    legend.position = "right"
   )
 
+p_planned
 p_planned
 ```
 
@@ -1464,7 +1622,7 @@ halogen_species_plot <- ggplot(
     scales = "free_y"
   ) +
   labs(
-    title = "Species differences in bromine and iodine",
+    #title = "Species differences in bromine and iodine",
     x = NULL,
     y = "Mean normalized wt. (%)",
     fill = "Species"
@@ -1488,7 +1646,7 @@ halogen_species_plot <- ggplot(
     strip.text = element_text(
       face = "bold"
     ),
-    legend.position = "top"
+    legend.position = "right"
   )
 
 # ============================================================
@@ -1673,7 +1831,7 @@ halogen_location_plot <- ggplot(
     scales = "free_y"
   ) +
   labs(
-    title = "Spatial distribution of bromine and iodine",
+    #title = "Spatial distribution of bromine and iodine",
     x = "Skeletal location",
     y = "Mean normalized wt. (%)",
     fill = "Location"
@@ -1704,7 +1862,7 @@ halogen_location_plot <- ggplot(
     strip.text = element_text(
       face = "bold"
     ),
-    legend.position = "top"
+    legend.position = "right"
   )
 
 # ============================================================
