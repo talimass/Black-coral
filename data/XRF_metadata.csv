@@ -539,17 +539,17 @@ Antipathes grandis ,4,ROI5,outer,Anti_4_ROI5_outer.xls,Bromine,35,K-series,6040,
 Antipathes grandis ,4,ROI5,outer,Anti_4_ROI5_outer.xls,Iodine,53,K-series,49,5.149098555,53.52205006,27.22431914,0.040381787
 Antipathes grandis ,4,ROI5,outer,Anti_4_ROI5_outer.xls,Magnesium,12,K-series,0,0,0,0,0
 Antipathes grandis ,4,ROI5,outer,Anti_4_ROI5_outer.xls,Rhodium,45,K-series,533,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Calcium,20,K-series,3110,1.057997367,18.58605086,13.10111239,0.018972043
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Oxygen,8,,0,1.75710235,30.86736759,54.50332402,0.147201901
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Silicon,14,K-series,0,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Sulfur,16,K-series,1463,0.889646738,15.62860176,13.76900092,0.023262047
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Chlorine,17,K-series,1233,0.80774462,14.18981092,11.30718206,0.023000555
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Magnesium,12,K-series,0,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Phosphorus,15,K-series,0,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Bromine,35,K-series,21979,1.163126514,20.43287555,7.224171729,0.007845484
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Iodine,53,K-series,0,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Rhodium,45,K-series,2098,0,0,0,0
-Stichopathes sp,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Strontium,38,K-series,166,0.016809356,0.295293319,0.095208882,0.001303464
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Calcium,20,K-series,3110,1.057997367,18.58605086,13.10111239,0.018972043
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Oxygen,8,,0,1.75710235,30.86736759,54.50332402,0.147201901
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Silicon,14,K-series,0,0,0,0,0
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Sulfur,16,K-series,1463,0.889646738,15.62860176,13.76900092,0.023262047
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Chlorine,17,K-series,1233,0.80774462,14.18981092,11.30718206,0.023000555
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Magnesium,12,K-series,0,0,0,0,0
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Phosphorus,15,K-series,0,0,0,0,0
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Bromine,35,K-series,21979,1.163126514,20.43287555,7.224171729,0.007845484
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Iodine,53,K-series,0,0,0,0,0
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Rhodium,45,K-series,2098,0,0,0,0
+Antipathes grandis ,4,ROI5,Inner,Stici_4_ROI5_Inner.xls,Strontium,38,K-series,166,0.016809356,0.295293319,0.095208882,0.001303464
 Stichopathes sp,1,ROI1,Inner,Stico_1_ROI1_Inner.xls,Calcium,20,K-series,692,0.406641131,7.330999964,5.810847866,0.015460068
 Stichopathes sp,1,ROI1,Inner,Stico_1_ROI1_Inner.xls,Oxygen,8,,0,1.044708216,18.83418893,37.3960348,0.097349039
 Stichopathes sp,1,ROI1,Inner,Stico_1_ROI1_Inner.xls,Silicon,14,K-series,0,0,0,0,0

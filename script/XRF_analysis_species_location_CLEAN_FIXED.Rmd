@@ -509,7 +509,7 @@ composition_annotations_plot <- composition_annotations %>%
 
 # Keep only the remaining element order
 element_order <- c(
-  "Oxygen",
+  
   "Silicon",
   "Sulfur",
   "Chlorine",
