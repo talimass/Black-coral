@@ -1,0 +1,7 @@
+"Element","contrast","Location","estimate","SE","df","t.ratio","p.value","significance","group1","group2"
+"Bromine (Br)","Antipathes grandis - Stichopathes sp","Inner",7.23128461774169,12.7895018969308,8.65436217198818,0.565407838086099,0.586153030287484,"","Antipathes grandis","Stichopathes sp"
+"Bromine (Br)","Antipathes grandis - Stichopathes sp","Spine",33.4937885867936,13.2242593830728,9.55213899797009,2.53275345080316,0.0307201210616541,"*","Antipathes grandis","Stichopathes sp"
+"Bromine (Br)","Antipathes grandis - Stichopathes sp","Outer",30.8368892325167,12.7895018969308,8.65436217198818,2.41110947721248,0.0402122632627862,"*","Antipathes grandis","Stichopathes sp"
+"Iodine (I)","Antipathes grandis - Stichopathes sp","Inner",13.8511445264875,13.241107795916,12.1228033787169,1.04607142695113,0.315938085138639,"","Antipathes grandis","Stichopathes sp"
+"Iodine (I)","Antipathes grandis - Stichopathes sp","Spine",-13.3450627464702,14.0813416967629,13.41038609552,-0.947712443448341,0.360041867103027,"","Antipathes grandis","Stichopathes sp"
+"Iodine (I)","Antipathes grandis - Stichopathes sp","Outer",-12.5742239857041,13.241107795916,12.1228033787169,-0.949635346189268,0.360846008102553,"","Antipathes grandis","Stichopathes sp"

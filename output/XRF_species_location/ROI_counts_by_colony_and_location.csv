@@ -1,0 +1,24 @@
+"Species","Colony","Location","Number_of_ROIs"
+"Antipathes grandis",1,"Inner",5
+"Antipathes grandis",1,"Outer",6
+"Antipathes grandis",1,"Spine",5
+"Antipathes grandis",2,"Inner",5
+"Antipathes grandis",2,"Outer",5
+"Antipathes grandis",2,"Spine",3
+"Antipathes grandis",3,"Inner",5
+"Antipathes grandis",3,"Outer",5
+"Antipathes grandis",3,"Spine",5
+"Antipathes grandis",4,"Inner",5
+"Antipathes grandis",4,"Outer",5
+"Stichopathes sp",1,"Inner",5
+"Stichopathes sp",1,"Outer",5
+"Stichopathes sp",1,"Spine",6
+"Stichopathes sp",2,"Inner",5
+"Stichopathes sp",2,"Outer",5
+"Stichopathes sp",2,"Spine",6
+"Stichopathes sp",3,"Inner",5
+"Stichopathes sp",3,"Outer",5
+"Stichopathes sp",3,"Spine",6
+"Stichopathes sp",4,"Inner",4
+"Stichopathes sp",4,"Outer",4
+"Stichopathes sp",4,"Spine",2
